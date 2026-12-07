@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Obsidian Design System (design.md)
+ * Volcanic glass, phosphor purple (#A78BFA), flat surfaces, monospace labels.
+ */
+:root {
+  /* Light counterpart (calm stone & violet, flat, single-accent) */
+  --obs-neutral: #F5F4F8;
+  --obs-surface: #FFFFFF;
+  --obs-elevated: #ECEAF2;
+  --obs-primary: #161321;
+  --obs-secondary: #686278;
+  --obs-tertiary: #7C3AED;
+  --obs-on-tertiary: #FFFFFF;
+  --obs-border: rgba(104, 98, 120, 0.22);
+  --obs-accent-subtle: rgba(124, 58, 237, 0.1);
+
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --header-height: 5rem;
+}
+
+.dark {
+  /* Canonical Obsidian tokens from design.md */
+  --obs-neutral: #13111C;
+  --obs-surface: #1C1829;
+  --obs-elevated: #252036;
+  --obs-primary: #E9E6F2;
+  --obs-secondary: #8B8699;
+  --obs-tertiary: #A78BFA;
+  --obs-on-tertiary: #13111C;
+  --obs-border: rgba(139, 134, 153, 0.22);
+  --obs-accent-subtle: rgba(167, 139, 250, 0.12);
+}
+
+@theme inline {
+  --color-obs-bg: var(--obs-neutral);
+  --color-obs-surface: var(--obs-surface);
+  --color-obs-elevated: var(--obs-elevated);
+  --color-obs-primary: var(--obs-primary);
+  --color-obs-secondary: var(--obs-secondary);
+  --color-obs-accent: var(--obs-tertiary);
+  --color-obs-on-accent: var(--obs-on-tertiary);
+  --color-obs-border: var(--obs-border);
+  --color-obs-accent-subtle: var(--obs-accent-subtle);
+
+  --radius-obs-sm: 6px;
+  --radius-obs-md: 10px;
+  --radius-obs-lg: 14px;
+}
+
+@layer base {
+  html {
+    font-size: 16px;
+    scroll-padding-top: var(--header-height);
+    background-color: var(--obs-neutral);
+    color: var(--obs-primary);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: 0.95rem;
+    line-height: 1.55;
+    background-color: var(--obs-neutral);
+    color: var(--obs-primary);
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-heading {
+    font-family: var(--font-sans);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .font-display {
+    font-family: var(--font-sans);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Obsidian monospace label token: JetBrains Mono 0.72rem, 0.04em tracking */
+  .obs-label {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--obs-secondary);
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button:not(:disabled),
+  select:not(:disabled),
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--obs-tertiary);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

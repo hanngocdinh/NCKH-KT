@@ -1,0 +1,364 @@
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Activity, Cpu, Database } from "lucide-react";
+import { ApiError, loadStoredAuth, saveStoredAuth } from "./api/client";
+import {
+  useBootstrap,
+  useHealth,
+  useHistory,
+  useSnapshot,
+  useStationConfig,
+  useStations,
+  useTelemetryStream,
+} from "./api/hooks";
+import type { StoredAuth } from "./api/types";
+import { LevelChart } from "./components/charts/LevelChart";
+import { KpiGrid } from "./components/kpi/KpiGrid";
+import { Header } from "./components/layout/Header";
+import type { SettingsSection } from "./components/settings/SettingsModal";
+import { AlertHero } from "./components/status/AlertHero";
+import { QualityBanner } from "./components/status/QualityBanner";
+import { WaterGauge } from "./components/status/WaterGauge";
+import { HistoryTab } from "./components/tabs/HistoryTab";
+import { StationsTab } from "./components/tabs/StationsTab";
+import { TechTab } from "./components/tabs/TechTab";
+import { selectModelForecasts, stationDeviceIds } from "./lib/forecast";
+import {
+  loadPreferences,
+  playAlertTone,
+  savePreferences,
+  type UserPreferences,
+} from "./lib/preferences";
+
+const SettingsModal = lazy(async () => {
+  const mod = await import("./components/settings/SettingsModal");
+  return { default: mod.SettingsModal };
+});
+
+type TabKey = "history" | "stations" | "tech";
+
+const DEFAULT_FALLBACK_STATION = "mini-flood-station-01";
+const DEFAULT_WARNING_CM = 30;
+const DEFAULT_OVERFLOW_CM = 40;
+
+function useAlertEscalationSound(
+  deviceId: string,
+  alertLevel: number | null,
+  enabled: boolean,
+): void {
+  const previousLevelRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    previousLevelRef.current = null;
+  }, [deviceId]);
+
+  useEffect(() => {
+    const prev = previousLevelRef.current;
+    if (enabled && prev !== null && alertLevel !== null && alertLevel > prev && alertLevel >= 1) {
+      playAlertTone(alertLevel);
+    }
+    if (alertLevel !== null) {
+      previousLevelRef.current = alertLevel;
+    }
+  }, [alertLevel, enabled]);
+}
+
+export function App() {
+  const queryClient = useQueryClient();
+  const [preferences, setPreferences] = useState<UserPreferences>(loadPreferences);
+  const [auth, setAuth] = useState<StoredAuth | null>(loadStoredAuth);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] =
+    useState<SettingsSection>("thresholds");
+  const [selectedDeviceId, setSelectedDeviceId] = useState("");
+  const [activeTab, setActiveTab] = useState<TabKey>("history");
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", preferences.theme === "dark");
+    savePreferences(preferences);
+  }, [preferences]);
+
+  const bootstrapQuery = useBootstrap();
+  const healthQuery = useHealth();
+
+  const bootstrap = bootstrapQuery.data;
+  const canQueryProtected = Boolean(
+    bootstrap && (bootstrap.public_read || auth?.key),
+  );
+
+  const stationsQuery = useStations(auth, canQueryProtected);
+  const fallbackDeviceId = bootstrap?.default_device_id ?? DEFAULT_FALLBACK_STATION;
+
+  const stationIds = useMemo(
+    () => stationDeviceIds(stationsQuery.data, fallbackDeviceId),
+    [stationsQuery.data, fallbackDeviceId],
+  );
+
+  const activeDeviceId = selectedDeviceId || stationIds[0] || fallbackDeviceId;
+  const fallbackRefreshMs: number | false = preferences.autoSync
+    ? preferences.fallbackPollSeconds * 1000
+    : false;
+
+  const snapshotQuery = useSnapshot(
+    activeDeviceId,
+    auth,
+    canQueryProtected,
+    fallbackRefreshMs,
+  );
+  const historyQuery = useHistory(
+    activeDeviceId,
+    preferences.historyLimit,
+    auth,
+    canQueryProtected,
+  );
+  const stationConfigQuery = useStationConfig(
+    activeDeviceId,
+    auth,
+    canQueryProtected,
+  );
+
+  const authFailed = [
+    stationsQuery.error,
+    snapshotQuery.error,
+    historyQuery.error,
+    stationConfigQuery.error,
+  ].some((err) => err instanceof ApiError && err.status === 401);
+
+  const requiresInitialAuth = Boolean(
+    bootstrap && !bootstrap.public_read && !auth?.key,
+  );
+
+  const forceAuthSettings = authFailed || requiresInitialAuth;
+  const effectiveSettingsOpen = settingsOpen || forceAuthSettings;
+  const effectiveSection: SettingsSection = forceAuthSettings
+    ? "auth"
+    : settingsSection;
+
+  const { streamState } = useTelemetryStream(
+    activeDeviceId,
+    preferences.historyLimit,
+    auth,
+    canQueryProtected && !authFailed,
+  );
+
+  const snapshot = snapshotQuery.data;
+  const latest = snapshot?.current_inference ?? snapshot?.last_received ?? null;
+  const measurement = snapshot?.current_measurement ?? null;
+  const historyRows = historyQuery.data?.items ?? [];
+
+  useAlertEscalationSound(
+    activeDeviceId,
+    latest?.alert_level ?? null,
+    preferences.soundAlert,
+  );
+
+  const { selected: activeForecasts, issues: forecastIssues } = useMemo(
+    () => selectModelForecasts(latest?.inference),
+    [latest?.inference],
+  );
+
+  const warningLevelCm =
+    latest?.warning_level_cm ??
+    stationConfigQuery.data?.warning_level_cm ??
+    DEFAULT_WARNING_CM;
+  const overflowLevelCm =
+    latest?.overflow_level_cm ??
+    stationConfigQuery.data?.overflow_level_cm ??
+    DEFAULT_OVERFLOW_CM;
+
+  const handleSaveAuth = (next: StoredAuth | null) => {
+    saveStoredAuth(next);
+    setAuth(next);
+    if (next) setSettingsOpen(false);
+    void queryClient.invalidateQueries();
+  };
+
+  const openSettingsAt = (section: SettingsSection) => {
+    setSettingsSection(section);
+    setSettingsOpen(true);
+  };
+
+  const handleManualRefresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["stations"] });
+    void queryClient.invalidateQueries({ queryKey: ["snapshot", activeDeviceId] });
+    void queryClient.invalidateQueries({ queryKey: ["history", activeDeviceId] });
+    void queryClient.invalidateQueries({ queryKey: ["station-config", activeDeviceId] });
+    void queryClient.invalidateQueries({ queryKey: ["health"] });
+  };
+
+  const isRefreshing =
+    snapshotQuery.isFetching || historyQuery.isFetching || stationsQuery.isFetching;
+
+  const networkError =
+    bootstrapQuery.error ??
+    (!authFailed ? snapshotQuery.error ?? historyQuery.error : null);
+
+  const tabs = [
+    { key: "history", label: "Lịch sử dữ liệu", Icon: Database },
+    {
+      key: "stations",
+      label: `Thiết bị (${stationsQuery.data?.items.length ?? 0})`,
+      Icon: Activity,
+    },
+    { key: "tech", label: "Thông số kỹ thuật", Icon: Cpu },
+  ] as const;
+
+  return (
+    <div className="min-h-screen bg-obs-bg text-obs-primary transition-colors">
+      <Header
+        deviceId={activeDeviceId}
+        stations={stationsQuery.data?.items ?? []}
+        onSelectDevice={setSelectedDeviceId}
+        onRefresh={handleManualRefresh}
+        isRefreshing={isRefreshing}
+        streamState={streamState}
+        isStale={Boolean(latest?.stale)}
+        theme={preferences.theme}
+        onToggleTheme={() =>
+          setPreferences((prev) => ({
+            ...prev,
+            theme: prev.theme === "dark" ? "light" : "dark",
+          }))
+        }
+        hasAuthKey={Boolean(auth?.key || bootstrap?.public_read)}
+        onOpenSettings={() => openSettingsAt("thresholds")}
+      />
+
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+        {networkError && (
+          <div className="rounded-obs-lg border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+            Không thể kết nối tới backend API:{" "}
+            <span className="font-mono text-xs">{networkError.message}</span>
+          </div>
+        )}
+
+        <QualityBanner
+          lastReceived={snapshot?.last_received ?? null}
+          latest={latest}
+          modelReady={snapshot?.model_ready ?? healthQuery.data?.model_ready}
+        />
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <AlertHero
+              latest={latest}
+              modelReady={
+                snapshot?.model_ready ?? healthQuery.data?.model_ready ?? false
+              }
+            />
+          </div>
+          <div className="lg:col-span-5">
+            <WaterGauge
+              currentLevelCm={measurement?.water_level_cm ?? null}
+              warningLevelCm={warningLevelCm}
+              overflowLevelCm={overflowLevelCm}
+              onEditThresholds={() => openSettingsAt("thresholds")}
+            />
+          </div>
+        </div>
+
+        <KpiGrid
+          waterLevelCm={measurement?.water_level_cm ?? null}
+          rainRateMmh={latest?.rain_rate_mmh ?? null}
+          rainValid={Boolean(latest?.rain_valid)}
+          warningLevelCm={warningLevelCm}
+          overflowLevelCm={overflowLevelCm}
+          forecasts={activeForecasts}
+        />
+
+        <LevelChart
+          rows={historyRows}
+          activeForecasts={activeForecasts}
+          warningLevelCm={warningLevelCm}
+          overflowLevelCm={overflowLevelCm}
+          theme={preferences.theme}
+          defaultRange={preferences.defaultChartRange}
+        />
+
+        <section className="rounded-obs-lg border border-obs-border bg-obs-surface">
+          <div
+            role="tablist"
+            aria-label="Dữ liệu quan trắc và chẩn đoán"
+            className="flex flex-wrap items-center gap-2 border-b border-obs-border px-5 pt-3"
+          >
+            {tabs.map(({ key, label, Icon }) => {
+              const active = activeTab === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(key)}
+                  className={`inline-flex min-h-10 items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs font-semibold transition-colors sm:text-sm ${
+                    active
+                      ? "border-obs-accent text-obs-accent"
+                      : "border-transparent text-obs-secondary hover:text-obs-primary"
+                  }`}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="p-6">
+            {activeTab === "history" && (
+              <HistoryTab
+                deviceId={activeDeviceId}
+                rows={historyRows}
+                activeForecasts={activeForecasts}
+                auth={auth}
+              />
+            )}
+            {activeTab === "stations" && (
+              <StationsTab
+                stations={stationsQuery.data?.items ?? []}
+                selectedDeviceId={activeDeviceId}
+                onSelect={(id) => {
+                  setSelectedDeviceId(id);
+                  setActiveTab("history");
+                }}
+              />
+            )}
+            {activeTab === "tech" && (
+              <TechTab
+                health={healthQuery.data}
+                snapshot={snapshot}
+                forecastIssues={forecastIssues}
+              />
+            )}
+          </div>
+        </section>
+      </main>
+
+      {effectiveSettingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            open={effectiveSettingsOpen}
+            canClose={!forceAuthSettings}
+            section={effectiveSection}
+            onChangeSection={setSettingsSection}
+            onClose={() => setSettingsOpen(false)}
+            deviceId={activeDeviceId}
+            stationConfig={stationConfigQuery.data}
+            preferences={preferences}
+            onUpdatePreferences={setPreferences}
+            auth={auth}
+            dashboardKeyConfigured={bootstrap?.dashboard_key_configured ?? false}
+            authErrorMessage={
+              authFailed
+                ? "Mã khoá hiện tại không hợp lệ hoặc chưa đủ quyền. Vui lòng kiểm tra lại."
+                : null
+            }
+            onSaveAuth={handleSaveAuth}
+            streamState={streamState}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
+export default App;

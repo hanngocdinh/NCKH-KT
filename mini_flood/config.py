@@ -22,11 +22,22 @@ def _env_bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _env_origins(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    raw = os.getenv(name)
+    if not raw:
+        return default
+    origins = tuple(item.strip() for item in raw.split(",") if item.strip())
+    return origins or default
+
+
 @dataclass(frozen=True)
 class MiniFloodSettings:
     database_path: Path = Path("mini_flood.sqlite3")
     model_dir: Path = Path("models/current")
     device_api_key: str = "change-me"
+    dashboard_api_key: str | None = None
+    dashboard_public_read: bool = False
+    cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
     default_device_id: str = "mini-flood-station-01"
     default_overflow_level_cm: float = 40.0
     default_warning_margin_cm: float = 10.0
@@ -59,6 +70,12 @@ class MiniFloodSettings:
             model_dir=Path(os.getenv("MINI_FLOOD_MODEL_DIR", "models/current")),
             runtime_mode=os.getenv("MINI_FLOOD_MODE", "real"),
             device_api_key=os.getenv("MINI_FLOOD_DEVICE_KEY", "change-me"),
+            dashboard_api_key=(os.getenv("MINI_FLOOD_DASHBOARD_KEY") or "").strip() or None,
+            dashboard_public_read=_env_bool("MINI_FLOOD_DASHBOARD_PUBLIC_READ", False),
+            cors_origins=_env_origins(
+                "MINI_FLOOD_CORS_ORIGINS",
+                ("http://localhost:5173", "http://127.0.0.1:5173"),
+            ),
             default_device_id=os.getenv("MINI_FLOOD_DEFAULT_DEVICE_ID", "mini-flood-station-01"),
             default_overflow_level_cm=float(os.getenv("MINI_FLOOD_DEFAULT_OVERFLOW_CM", "40")),
             default_warning_margin_cm=float(os.getenv("MINI_FLOOD_DEFAULT_WARNING_MARGIN_CM", "10")),

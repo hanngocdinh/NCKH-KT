@@ -13,9 +13,12 @@ import json
 import logging
 import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from mini_flood import MiniFloodService, MiniFloodSettings
 from mini_flood.mdns_advertiser import MdnsAdvertiser
@@ -75,11 +78,52 @@ def create_app(settings: MiniFloodSettings | None = None) -> FastAPI:
         description="Tiếp nhận dữ liệu cảm biến, dự báo mực nước và cung cấp thông tin cảnh báo.",
         lifespan=lifespan,
     )
+    api.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(resolved.cors_origins),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "OPTIONS"],
+        allow_headers=["Content-Type", "X-Device-Key", "X-Dashboard-Key"],
+    )
     api.state.service = service
 
-    def authorize(device_key: str | None) -> None:
+    def authorize_device(device_key: str | None) -> None:
         if not device_key or device_key != resolved.device_api_key:
             raise HTTPException(status_code=401, detail="X-Device-Key không hợp lệ")
+
+    def has_valid_dashboard_key(dashboard_key: str | None) -> bool:
+        return bool(
+            resolved.dashboard_api_key
+            and dashboard_key
+            and dashboard_key == resolved.dashboard_api_key
+        )
+
+    def authorize_dashboard_write(
+        device_key: str | None, dashboard_key: str | None
+    ) -> None:
+        if device_key == resolved.device_api_key or has_valid_dashboard_key(dashboard_key):
+            return
+        raise HTTPException(
+            status_code=401,
+            detail="Cần X-Dashboard-Key hoặc X-Device-Key hợp lệ",
+        )
+
+    def authorize_dashboard_read(
+        device_key: str | None, dashboard_key: str | None
+    ) -> None:
+        if resolved.dashboard_public_read:
+            return
+        authorize_dashboard_write(device_key, dashboard_key)
+
+    @api.get("/api/v2/ui/bootstrap")
+    def ui_bootstrap() -> dict:
+        return {
+            "default_device_id": resolved.default_device_id,
+            "runtime_mode": resolved.runtime_mode,
+            "public_read": resolved.dashboard_public_read,
+            "dashboard_key_configured": resolved.dashboard_api_key is not None,
+            "dashboard_refresh_seconds": resolved.notifications.dashboard_refresh_seconds,
+        }
 
     @api.get("/api/v2/health")
     def health() -> dict:
@@ -106,7 +150,7 @@ def create_app(settings: MiniFloodSettings | None = None) -> FastAPI:
         payload: TelemetryPayload,
         x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
     ) -> dict:
-        authorize(x_device_key)
+        authorize_device(x_device_key)
         try:
             result = service.ingest(payload)
         except StationNotConfiguredError as exc:
@@ -116,21 +160,27 @@ def create_app(settings: MiniFloodSettings | None = None) -> FastAPI:
     @api.get("/api/v2/stations")
     def stations(
         x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
     ) -> dict:
-        authorize(x_device_key)
+        authorize_dashboard_read(x_device_key, x_dashboard_key)
         return {"items": service.db.station_last_seen()}
 
     @api.get("/api/v2/stations/{device_id}/snapshot")
-    def snapshot(device_id: str, x_device_key: str | None = Header(default=None, alias="X-Device-Key")):
-        authorize(x_device_key)
+    def snapshot(
+        device_id: str,
+        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
+    ):
+        authorize_dashboard_read(x_device_key, x_dashboard_key)
         return service.snapshot(device_id)
 
     @api.get("/api/v2/stations/{device_id}/latest")
     def latest(
         device_id: str,
         x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
     ) -> dict:
-        authorize(x_device_key)
+        authorize_dashboard_read(x_device_key, x_dashboard_key)
         row = service.db.latest(device_id)
         if row is None:
             raise HTTPException(status_code=404, detail="Chưa có dữ liệu cho thiết bị")
@@ -141,16 +191,18 @@ def create_app(settings: MiniFloodSettings | None = None) -> FastAPI:
         device_id: str,
         limit: int = Query(default=200, ge=1, le=5000),
         x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
     ) -> dict:
-        authorize(x_device_key)
+        authorize_dashboard_read(x_device_key, x_dashboard_key)
         return {"device_id": device_id, "items": service.db.history(device_id, limit)}
 
     @api.get("/api/v2/stations/{device_id}/config")
     def station_config(
         device_id: str,
         x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
     ) -> dict:
-        authorize(x_device_key)
+        authorize_dashboard_read(x_device_key, x_dashboard_key)
         item = service.db.get_station_config(device_id)
         if item is None:
             raise HTTPException(status_code=404, detail="Thiết bị chưa có cấu hình trạm")
@@ -161,8 +213,9 @@ def create_app(settings: MiniFloodSettings | None = None) -> FastAPI:
         device_id: str,
         request: StationConfigUpdate,
         x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
     ) -> dict:
-        authorize(x_device_key)
+        authorize_dashboard_write(x_device_key, x_dashboard_key)
         item = service.db.upsert_station_config(device_id=device_id, **request.model_dump())
         state = service.db.get_state(f"alert_state:{device_id}", {})
         if state:
@@ -174,8 +227,9 @@ def create_app(settings: MiniFloodSettings | None = None) -> FastAPI:
     def notification_test(
         device_id: str = "mini-flood-station-01",
         x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
     ) -> dict:
-        authorize(x_device_key)
+        authorize_dashboard_write(x_device_key, x_dashboard_key)
         alert_id = service.alerts.enqueue_test(device_id)
         return {"queued": alert_id is not None, "alert_id": alert_id, "deliveries_processed": 0}
 
@@ -183,8 +237,9 @@ def create_app(settings: MiniFloodSettings | None = None) -> FastAPI:
     def start_experiment(
         request: ExperimentStart,
         x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
     ) -> dict:
-        authorize(x_device_key)
+        authorize_dashboard_write(x_device_key, x_dashboard_key)
         state = request.model_dump()
         service.db.set_state(f"active_experiment:{request.device_id}", state)
         return {"active": True, **state}
@@ -193,8 +248,9 @@ def create_app(settings: MiniFloodSettings | None = None) -> FastAPI:
     def stop_experiment(
         device_id: str = "mini-flood-station-01",
         x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
     ) -> dict:
-        authorize(x_device_key)
+        authorize_dashboard_write(x_device_key, x_dashboard_key)
         service.db.set_state(
             f"active_experiment:{device_id}",
             {"experiment_id": "unassigned", "scenario": None},
@@ -205,8 +261,9 @@ def create_app(settings: MiniFloodSettings | None = None) -> FastAPI:
     def export_experiments(
         device_id: str | None = None,
         x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
     ) -> StreamingResponse:
-        authorize(x_device_key)
+        authorize_dashboard_read(x_device_key, x_dashboard_key)
         rows = service.db.experiment_rows(device_id)
         buffer = io.StringIO()
         fields = [
@@ -287,6 +344,27 @@ def create_app(settings: MiniFloodSettings | None = None) -> FastAPI:
             pass
         finally:
             await service.broadcaster.unsubscribe(queue)
+
+    frontend_dist = (Path(__file__).resolve().parent / "frontend" / "dist").resolve()
+    index_file = frontend_dist / "index.html"
+    if index_file.is_file():
+        assets_dir = frontend_dist / "assets"
+        if assets_dir.is_dir():
+            api.mount(
+                "/assets",
+                StaticFiles(directory=str(assets_dir)),
+                name="frontend-assets",
+            )
+
+        @api.get("/{full_path:path}", include_in_schema=False)
+        def serve_spa(full_path: str):
+            if full_path == "api" or full_path.startswith("api/"):
+                raise HTTPException(status_code=404, detail="Not Found")
+            if full_path:
+                candidate = (frontend_dist / full_path).resolve()
+                if candidate.is_relative_to(frontend_dist) and candidate.is_file():
+                    return FileResponse(candidate)
+            return FileResponse(index_file)
 
     return api
 

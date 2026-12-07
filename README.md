@@ -11,8 +11,9 @@ IoT / HTTP → BE kiểm tra dữ liệu → tạo 4 feature → model đã trai
 
 | Thành phần | Vị trí |
 |---|---|
-| FastAPI nhận dữ liệu | mini_flood_api.py |
-| Dashboard | app_mini_flood_dashboard.py |
+| FastAPI nhận dữ liệu & phục vụ UI | mini_flood_api.py |
+| Dashboard mới (React + Vite + ECharts) | frontend/ |
+| Dashboard Streamlit (legacy) | app_mini_flood_dashboard.py |
 | Xử lý dữ liệu, inference, DB, cảnh báo | mini_flood/ |
 | Model đang dùng | models/current/ |
 | Cấu hình inference 5 giây | config/ai.demo.json |
@@ -32,12 +33,21 @@ $env:MINI_FLOOD_MODEL_DIR = "models/current"
 $env:MINI_FLOOD_DB = "mini_flood_demo.sqlite3"
 $env:MINI_FLOOD_DEFAULT_DEVICE_ID = "mini-flood-demo"
 $env:MINI_FLOOD_DEVICE_KEY = "your-device-key"
+$env:MINI_FLOOD_DASHBOARD_KEY = "your-dashboard-key"
 $env:MINI_FLOOD_NOTIFICATION_WORKER = "0"
 $env:MINI_FLOOD_MDNS_ENABLED = "0"
 python -m uvicorn mini_flood_api:app --host 0.0.0.0 --port 8000
 ```
 
-Trong terminal khác, đặt cùng các biến môi trường rồi chạy:
+Build giao diện mới một lần để FastAPI tự phục vụ tại `http://localhost:8000/` (hoặc chạy dev server tại `frontend/` với `npm run dev`):
+
+```powershell
+cd frontend
+npm install
+npm run build
+```
+
+Nếu vẫn cần chạy Streamlit legacy trong terminal khác:
 
 ```powershell
 streamlit run app_mini_flood_dashboard.py

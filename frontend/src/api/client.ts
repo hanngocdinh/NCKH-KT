@@ -1,0 +1,226 @@
+import type {
+  BootstrapInfo,
+  HealthResponse,
+  HistoryResponse,
+  SnapshotResponse,
+  StationConfig,
+  StationConfigUpdate,
+  StationsResponse,
+  StoredAuth,
+} from "./types";
+
+const AUTH_STORAGE_KEY = "mini_flood_api_auth";
+const API_BASE = "/api/v2";
+
+export class ApiError extends Error {
+  status: number;
+  detail: string;
+
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export function loadStoredAuth(): StoredAuth | null {
+  try {
+    const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredAuth>;
+    if (
+      typeof parsed.key === "string" &&
+      parsed.key.trim() &&
+      (parsed.mode === "dashboard" || parsed.mode === "device")
+    ) {
+      return { mode: parsed.mode, key: parsed.key.trim() };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredAuth(auth: StoredAuth | null): void {
+  try {
+    if (!auth || !auth.key.trim()) {
+      window.localStorage.removeItem(AUTH_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({ mode: auth.mode, key: auth.key.trim() }),
+    );
+  } catch {
+    // Ignore storage quota / privacy mode errors.
+  }
+}
+
+function authHeaders(auth: StoredAuth | null): Record<string, string> {
+  if (!auth?.key) return {};
+  return auth.mode === "device"
+    ? { "X-Device-Key": auth.key }
+    : { "X-Dashboard-Key": auth.key };
+}
+
+async function requestJson<T>(
+  path: string,
+  init: RequestInit = {},
+  auth: StoredAuth | null = loadStoredAuth(),
+): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      ...authHeaders(auth),
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...(init.headers as Record<string, string> | undefined),
+    },
+  });
+
+  if (!response.ok) {
+    let detail = `HTTP ${response.status}`;
+    try {
+      const body = (await response.json()) as { detail?: unknown };
+      if (typeof body?.detail === "string") {
+        detail = body.detail;
+      } else if (body?.detail) {
+        detail = JSON.stringify(body.detail);
+      }
+    } catch {
+      // Keep status message fallback.
+    }
+    throw new ApiError(response.status, detail);
+  }
+
+  return (await response.json()) as T;
+}
+
+export function fetchBootstrap(): Promise<BootstrapInfo> {
+  return requestJson<BootstrapInfo>("/ui/bootstrap", {}, null);
+}
+
+export function fetchHealth(): Promise<HealthResponse> {
+  return requestJson<HealthResponse>("/health", {}, null);
+}
+
+export function fetchStations(auth: StoredAuth | null): Promise<StationsResponse> {
+  return requestJson<StationsResponse>("/stations", {}, auth);
+}
+
+export function fetchSnapshot(
+  deviceId: string,
+  auth: StoredAuth | null,
+): Promise<SnapshotResponse> {
+  return requestJson<SnapshotResponse>(
+    `/stations/${encodeURIComponent(deviceId)}/snapshot`,
+    {},
+    auth,
+  );
+}
+
+export function fetchHistory(
+  deviceId: string,
+  limit: number,
+  auth: StoredAuth | null,
+): Promise<HistoryResponse> {
+  return requestJson<HistoryResponse>(
+    `/stations/${encodeURIComponent(deviceId)}/history?limit=${limit}`,
+    {},
+    auth,
+  );
+}
+
+export async function fetchStationConfig(
+  deviceId: string,
+  auth: StoredAuth | null,
+): Promise<StationConfig | null> {
+  try {
+    return await requestJson<StationConfig>(
+      `/stations/${encodeURIComponent(deviceId)}/config`,
+      {},
+      auth,
+    );
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+export function updateStationConfig(
+  deviceId: string,
+  payload: StationConfigUpdate,
+  auth: StoredAuth | null,
+): Promise<StationConfig> {
+  return requestJson<StationConfig>(
+    `/stations/${encodeURIComponent(deviceId)}/config`,
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    },
+    auth,
+  );
+}
+
+export function sendTestNotification(
+  deviceId: string,
+  auth: StoredAuth | null,
+): Promise<{ queued: boolean; alert_id: number | null }> {
+  return requestJson<{ queued: boolean; alert_id: number | null }>(
+    `/notifications/test?device_id=${encodeURIComponent(deviceId)}`,
+    { method: "POST" },
+    auth,
+  );
+}
+
+export function startExperiment(
+  payload: {
+    device_id: string;
+    experiment_id: string;
+    scenario: "normal" | "warning" | "danger" | "recovery";
+  },
+  auth: StoredAuth | null,
+): Promise<{ active: boolean; device_id: string; experiment_id: string; scenario: string }> {
+  return requestJson(
+    "/experiments/start",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    auth,
+  );
+}
+
+export function stopExperiment(
+  deviceId: string,
+  auth: StoredAuth | null,
+): Promise<{ active: boolean; device_id: string }> {
+  return requestJson(
+    `/experiments/stop?device_id=${encodeURIComponent(deviceId)}`,
+    { method: "POST" },
+    auth,
+  );
+}
+
+export async function downloadExperimentsCsv(
+  deviceId: string,
+  auth: StoredAuth | null,
+): Promise<void> {
+  const response = await fetch(
+    `${API_BASE}/experiments/export.csv?device_id=${encodeURIComponent(deviceId)}`,
+    { headers: authHeaders(auth) },
+  );
+  if (!response.ok) {
+    throw new ApiError(response.status, `Không xuất được CSV (HTTP ${response.status})`);
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `telemetry_${deviceId}.csv`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
