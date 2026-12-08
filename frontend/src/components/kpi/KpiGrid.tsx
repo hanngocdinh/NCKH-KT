@@ -117,9 +117,9 @@ export function KpiGrid({
             item.level_cm >= warningLevelCm;
 
           const cardTone = isDanger
-            ? "border-red-400/50"
+            ? "border-red-300"
             : isWarn
-              ? "border-amber-400/50"
+              ? "border-amber-300"
               : "border-obs-border";
 
           return (
@@ -143,12 +143,12 @@ export function KpiGrid({
                     className={`inline-flex items-center gap-0.5 rounded-obs-sm px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums ${
                       delta > 0.1
                         ? isDanger
-                          ? "bg-red-500/15 text-red-400"
+                          ? "bg-red-50 text-red-700"
                           : isWarn
-                            ? "bg-amber-500/15 text-amber-400"
+                            ? "bg-amber-50 text-amber-700"
                             : "bg-obs-accent-subtle text-obs-accent"
                         : delta < -0.1
-                          ? "bg-emerald-500/15 text-emerald-400"
+                          ? "bg-emerald-50 text-emerald-700"
                           : "bg-obs-elevated text-obs-secondary"
                     }`}
                   >

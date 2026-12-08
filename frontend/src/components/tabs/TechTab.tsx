@@ -87,14 +87,14 @@ export function TechTab({ health, snapshot, forecastIssues }: TechTabProps) {
             className="inline-flex items-center gap-1.5 rounded-obs-sm border border-obs-border bg-obs-elevated px-2.5 py-1 font-mono text-[11px] font-medium text-obs-primary transition-colors hover:border-obs-accent hover:text-obs-accent"
           >
             {copied ? (
-              <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+              <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
             ) : (
               <Copy className="h-3.5 w-3.5" aria-hidden="true" />
             )}
             {copied ? "ĐÃ CHÉP" : "SAO CHÉP"}
           </button>
         </div>
-        <pre className="max-h-96 overflow-auto bg-[#13111C] p-4 font-mono text-xs leading-relaxed text-[#E9E6F2]">
+        <pre className="max-h-96 overflow-auto bg-obs-bg p-4 font-mono text-xs leading-relaxed text-obs-primary">
           {jsonText}
         </pre>
       </div>

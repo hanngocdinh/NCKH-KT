@@ -11,7 +11,6 @@ interface LevelChartProps {
   activeForecasts: Record<number, ValidatedForecast>;
   warningLevelCm: number | null;
   overflowLevelCm: number | null;
-  theme: "light" | "dark";
   defaultRange?: ChartRangeKey;
 }
 
@@ -31,7 +30,6 @@ export function LevelChart({
   activeForecasts,
   warningLevelCm,
   overflowLevelCm,
-  theme,
   defaultRange = "15m",
 }: LevelChartProps) {
   const [range, setRange] = useState<ChartRangeKey>(defaultRange);
@@ -64,7 +62,6 @@ export function LevelChart({
         warningLevelCm,
         overflowLevelCm,
         windowSeconds,
-        theme,
       }),
     [
       displayedRows,
@@ -72,7 +69,6 @@ export function LevelChart({
       warningLevelCm,
       overflowLevelCm,
       windowSeconds,
-      theme,
     ],
   );
 

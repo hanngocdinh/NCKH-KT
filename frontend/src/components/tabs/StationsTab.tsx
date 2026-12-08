@@ -48,7 +48,7 @@ export function StationsTab({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Radio
-                  className={`h-4 w-4 ${isOnline ? "text-emerald-400" : "text-obs-secondary"}`}
+                  className={`h-4 w-4 ${isOnline ? "text-emerald-600" : "text-obs-secondary"}`}
                   aria-hidden="true"
                 />
                 <span className="font-mono text-sm font-bold text-obs-primary">
@@ -58,7 +58,7 @@ export function StationsTab({
               <span
                 className={`rounded-obs-sm px-2 py-0.5 font-mono text-[11px] font-medium uppercase ${
                   isOnline
-                    ? "bg-emerald-500/15 text-emerald-400"
+                    ? "bg-emerald-50 text-emerald-700"
                     : "bg-obs-elevated text-obs-secondary"
                 }`}
               >

@@ -66,9 +66,9 @@ export function HistoryTab({
   };
 
   const alertBadge = (level: number | null | undefined) => {
-    if (level === 2) return "bg-red-500/15 text-red-400";
-    if (level === 1) return "bg-amber-500/15 text-amber-400";
-    if (level === 0) return "bg-emerald-500/15 text-emerald-400";
+    if (level === 2) return "bg-red-50 text-red-700";
+    if (level === 1) return "bg-amber-50 text-amber-700";
+    if (level === 0) return "bg-emerald-50 text-emerald-700";
     return "bg-obs-elevated text-obs-secondary";
   };
 
@@ -118,7 +118,7 @@ export function HistoryTab({
       </div>
 
       {exportError && (
-        <p className="rounded-obs-sm border border-red-400/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-400">
+        <p className="rounded-obs-sm border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700">
           {exportError}
         </p>
       )}
@@ -181,7 +181,7 @@ export function HistoryTab({
                         className={`rounded-obs-sm px-1.5 py-0.5 font-mono text-[10px] font-medium ${
                           row.quality_status === "valid"
                             ? "bg-obs-elevated text-obs-primary"
-                            : "bg-amber-500/15 text-amber-400"
+                            : "bg-amber-50 text-amber-700"
                         }`}
                       >
                         {row.quality_status}

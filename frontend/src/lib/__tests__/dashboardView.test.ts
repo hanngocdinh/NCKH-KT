@@ -157,7 +157,6 @@ describe("sensorValidity and station config validation", () => {
       warningLevelCm: 30,
       overflowLevelCm: 40,
       windowSeconds: 300,
-      theme: "dark",
     }) as { series: Array<{ name: string; data: Array<[number, number]> }> };
 
     expect(option.series).toHaveLength(3);

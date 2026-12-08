@@ -10,35 +10,7 @@ import { sensorValidity } from "../../lib/validity";
 
 type PointTuple = [number, number];
 
-interface ChartThemePalette {
-  accent: string;
-  areaFill: string;
-  rainFill: string;
-  primaryText: string;
-  secondaryText: string;
-  tooltipBg: string;
-  tooltipBorder: string;
-  splitLine: string;
-  warningLabel: string;
-  dangerLabel: string;
-  forecastShades: readonly string[];
-}
-
-const DARK_PALETTE: ChartThemePalette = {
-  accent: "#A78BFA",
-  areaFill: "rgba(167, 139, 250, 0.09)",
-  rainFill: "rgba(139, 134, 153, 0.4)",
-  primaryText: "#E9E6F2",
-  secondaryText: "#8B8699",
-  tooltipBg: "#1C1829",
-  tooltipBorder: "rgba(139, 134, 153, 0.3)",
-  splitLine: "rgba(139, 134, 153, 0.16)",
-  warningLabel: "#FBBF24",
-  dangerLabel: "#F87171",
-  forecastShades: ["#E9E6F2", "#C4B5FD", "#8B8699"],
-};
-
-const LIGHT_PALETTE: ChartThemePalette = {
+const CHART_PALETTE = {
   accent: "#7C3AED",
   areaFill: "rgba(124, 58, 237, 0.08)",
   rainFill: "rgba(104, 98, 120, 0.32)",
@@ -47,10 +19,12 @@ const LIGHT_PALETTE: ChartThemePalette = {
   tooltipBg: "#FFFFFF",
   tooltipBorder: "rgba(104, 98, 120, 0.25)",
   splitLine: "rgba(104, 98, 120, 0.14)",
+  warningLine: "#D97706",
   warningLabel: "#B45309",
+  dangerLine: "#DC2626",
   dangerLabel: "#B91C1C",
   forecastShades: ["#161321", "#6D28D9", "#686278"],
-};
+} as const;
 
 const MAX_VISIBLE_SYMBOLS = 40;
 const Y_HEADROOM_FACTOR = 1.15;
@@ -119,17 +93,16 @@ function extractSeriesPoints(
 function buildThresholdLines(
   warningLevelCm: number | null,
   overflowLevelCm: number | null,
-  palette: ChartThemePalette,
 ): Array<Record<string, unknown>> {
   const lines: Array<Record<string, unknown>> = [];
   if (warningLevelCm !== null) {
     lines.push({
       yAxis: warningLevelCm,
       name: "Ngưỡng cảnh báo",
-      lineStyle: { color: "#FBBF24", type: "dashed", width: 1.5 },
+      lineStyle: { color: CHART_PALETTE.warningLine, type: "dashed", width: 1.5 },
       label: {
         formatter: `Cảnh báo: ${warningLevelCm.toFixed(1)} cm`,
-        color: palette.warningLabel,
+        color: CHART_PALETTE.warningLabel,
         fontSize: 11,
         fontFamily: '"JetBrains Mono", monospace',
         position: "insideStartTop",
@@ -140,10 +113,10 @@ function buildThresholdLines(
     lines.push({
       yAxis: overflowLevelCm,
       name: "Mức tràn",
-      lineStyle: { color: "#F87171", type: "dashed", width: 1.5 },
+      lineStyle: { color: CHART_PALETTE.dangerLine, type: "dashed", width: 1.5 },
       label: {
         formatter: `Mức tràn: ${overflowLevelCm.toFixed(1)} cm`,
-        color: palette.dangerLabel,
+        color: CHART_PALETTE.dangerLabel,
         fontSize: 11,
         fontFamily: '"JetBrains Mono", monospace',
         position: "insideStartTop",
@@ -173,7 +146,6 @@ export interface BuildChartOptionParams {
   warningLevelCm: number | null;
   overflowLevelCm: number | null;
   windowSeconds: number | null;
-  theme: "light" | "dark";
 }
 
 export function buildLevelChartOption({
@@ -182,9 +154,8 @@ export function buildLevelChartOption({
   warningLevelCm,
   overflowLevelCm,
   windowSeconds,
-  theme,
 }: BuildChartOptionParams): EChartsCoreOption {
-  const palette = theme === "dark" ? DARK_PALETTE : LIGHT_PALETTE;
+  const palette = CHART_PALETTE;
   const horizons = Object.keys(activeForecasts)
     .map(Number)
     .sort((a, b) => a - b);
@@ -194,7 +165,7 @@ export function buildLevelChartOption({
     visibleRows,
     horizons,
   );
-  const markLines = buildThresholdLines(warningLevelCm, overflowLevelCm, palette);
+  const markLines = buildThresholdLines(warningLevelCm, overflowLevelCm);
 
   const peakWater = Math.max(
     overflowLevelCm ?? 40,

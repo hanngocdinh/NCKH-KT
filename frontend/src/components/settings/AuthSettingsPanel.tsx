@@ -76,7 +76,7 @@ export function AuthSettingsPanel({
       </div>
 
       {authErrorMessage && (
-        <div className="flex items-start gap-2 rounded-obs-md border border-red-400/30 bg-red-500/10 p-3 text-xs text-red-400">
+        <div className="flex items-start gap-2 rounded-obs-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{authErrorMessage}</span>
         </div>
@@ -150,7 +150,7 @@ export function AuthSettingsPanel({
                 setAuthKey("");
                 onSaveAuth(null);
               }}
-              className="rounded-obs-md border border-red-400/30 bg-red-500/10 px-4 py-3 text-xs font-medium text-red-400 hover:bg-red-500/20"
+              className="rounded-obs-md border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 hover:bg-red-100"
             >
               Xoá khoá đã lưu
             </button>

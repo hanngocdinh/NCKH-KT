@@ -1,7 +1,6 @@
 export type ChartRangeKey = "5m" | "15m" | "1h" | "all";
 
 export interface UserPreferences {
-  theme: "light" | "dark";
   historyLimit: number;
   autoSync: boolean;
   fallbackPollSeconds: number;
@@ -12,7 +11,6 @@ export interface UserPreferences {
 const PREFS_STORAGE_KEY = "mini_flood_obsidian_prefs";
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
-  theme: "dark",
   historyLimit: 240,
   autoSync: true,
   fallbackPollSeconds: 5,
@@ -26,7 +24,6 @@ export function loadPreferences(): UserPreferences {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<UserPreferences>;
       return {
-        theme: parsed.theme === "light" ? "light" : "dark",
         historyLimit:
           typeof parsed.historyLimit === "number" &&
           parsed.historyLimit >= 30 &&

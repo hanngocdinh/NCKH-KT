@@ -19,24 +19,24 @@ interface AlertVisuals {
 function getAlertVisuals(alertLevel: number | null): AlertVisuals {
   if (alertLevel === 2) {
     return {
-      stripe: "border-l-red-400",
-      badge: "border-red-400/40 bg-red-500/15 text-red-400",
+      stripe: "border-l-red-500",
+      badge: "border-red-200 bg-red-50 text-red-700",
       title: "Cảnh báo mức tràn — kiểm tra ngay",
       Icon: AlertOctagon,
     };
   }
   if (alertLevel === 1) {
     return {
-      stripe: "border-l-amber-400",
-      badge: "border-amber-400/40 bg-amber-500/15 text-amber-400",
+      stripe: "border-l-amber-500",
+      badge: "border-amber-200 bg-amber-50 text-amber-700",
       title: "Mực nước tiến sát ngưỡng cảnh báo",
       Icon: AlertTriangle,
     };
   }
   if (alertLevel === 0) {
     return {
-      stripe: "border-l-emerald-400",
-      badge: "border-emerald-400/40 bg-emerald-500/15 text-emerald-400",
+      stripe: "border-l-emerald-500",
+      badge: "border-emerald-200 bg-emerald-50 text-emerald-700",
       title: "Hệ thống hoạt động bình thường",
       Icon: CheckCircle2,
     };

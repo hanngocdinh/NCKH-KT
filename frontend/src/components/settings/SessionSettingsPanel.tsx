@@ -122,8 +122,8 @@ export function SessionSettingsPanel({
           <p
             className={`rounded-obs-md border px-3 py-2 text-xs ${
               feedback.type === "ok"
-                ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-400"
-                : "border-red-400/30 bg-red-500/10 text-red-400"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                : "border-red-200 bg-red-50 text-red-700"
             }`}
           >
             {feedback.text}

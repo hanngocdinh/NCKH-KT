@@ -33,7 +33,7 @@ const NAV_ITEMS: ReadonlyArray<{
   Icon: typeof Sliders;
 }> = [
   { key: "thresholds", label: "Ngưỡng cảnh báo", Icon: Sliders },
-  { key: "display", label: "Giao diện & Đồng bộ", Icon: MonitorCog },
+  { key: "display", label: "Hiển thị & Đồng bộ", Icon: MonitorCog },
   { key: "sessions", label: "Phiên đo & Dữ liệu", Icon: Database },
   { key: "auth", label: "Kết nối & Bảo mật", Icon: KeyRound },
 ];
@@ -70,7 +70,7 @@ export function SettingsModal({
       role="dialog"
       aria-modal="true"
       aria-label="Cài đặt hệ thống"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3 backdrop-blur-[1px] sm:p-5"
     >
       <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-obs-lg border border-obs-border bg-obs-surface shadow-2xl">
         <div className="flex items-center justify-between border-b border-obs-border px-5 py-3.5">

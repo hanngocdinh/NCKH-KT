@@ -2,11 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
-  Moon,
   Plus,
   RefreshCw,
   Settings,
-  Sun,
   Waves,
 } from "lucide-react";
 import type { StreamState } from "../../api/hooks";
@@ -20,21 +18,19 @@ interface HeaderProps {
   isRefreshing: boolean;
   streamState: StreamState;
   isStale: boolean;
-  theme: "light" | "dark";
-  onToggleTheme: () => void;
   hasAuthKey: boolean;
   onOpenSettings: () => void;
 }
 
 function getConnectionBadge(streamState: StreamState, isStale: boolean) {
   if (streamState === "error") {
-    return { dot: "bg-red-400", label: "MẤT KẾT NỐI", pulse: false };
+    return { dot: "bg-red-500", label: "MẤT KẾT NỐI", pulse: false };
   }
   if (streamState === "connected" && isStale) {
-    return { dot: "bg-amber-400", label: "CHỜ MẪU", pulse: false };
+    return { dot: "bg-amber-500", label: "CHỜ MẪU", pulse: false };
   }
   if (streamState === "connected") {
-    return { dot: "bg-emerald-400", label: "LIVE", pulse: true };
+    return { dot: "bg-emerald-500", label: "LIVE", pulse: true };
   }
   if (streamState === "idle") {
     return { dot: "bg-obs-secondary", label: "CHỜ KHOÁ", pulse: false };
@@ -50,8 +46,6 @@ export function Header({
   isRefreshing,
   streamState,
   isStale,
-  theme,
-  onToggleTheme,
   hasAuthKey,
   onOpenSettings,
 }: HeaderProps) {
@@ -199,7 +193,7 @@ export function Header({
           >
             <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
               {badge.pulse && (
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75" />
               )}
               <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${badge.dot}`} />
             </span>
@@ -217,20 +211,6 @@ export function Header({
               className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin text-obs-accent" : ""}`}
               aria-hidden="true"
             />
-          </button>
-
-          <button
-            type="button"
-            aria-label={theme === "dark" ? "Chuyển giao diện sáng" : "Chuyển giao diện Obsidian tối"}
-            title={theme === "dark" ? "Chuyển giao diện sáng" : "Chuyển giao diện Obsidian tối"}
-            onClick={onToggleTheme}
-            className="flex h-8 w-8 items-center justify-center rounded-obs-sm border border-obs-border bg-obs-surface text-obs-secondary transition-colors hover:bg-obs-elevated hover:text-obs-primary"
-          >
-            {theme === "dark" ? (
-              <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
           </button>
 
           <button

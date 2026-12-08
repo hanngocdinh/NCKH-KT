@@ -31,9 +31,9 @@ export function WaterGauge({
     currentLevelCm === null
       ? "bg-obs-elevated"
       : level >= overflow
-        ? "bg-red-400"
+        ? "bg-red-500"
         : level >= warning
-          ? "bg-amber-400"
+          ? "bg-amber-500"
           : "bg-obs-accent";
 
   const statusNote =
@@ -82,32 +82,32 @@ export function WaterGauge({
             style={{ width: `${currentPct}%` }}
           />
           <div
-            className="absolute -top-1 h-4.5 w-0.5 bg-amber-400"
+            className="absolute -top-1 h-4.5 w-0.5 bg-amber-500"
             style={{ left: `${warningPct}%` }}
             title={`Cảnh báo: ${warning.toFixed(1)} cm`}
           />
           <div
-            className="absolute -top-1 h-4.5 w-0.5 bg-red-400"
+            className="absolute -top-1 h-4.5 w-0.5 bg-red-500"
             style={{ left: `${overflowPct}%` }}
             title={`Mức tràn: ${overflow.toFixed(1)} cm`}
           />
         </div>
 
-        <div className="relative mt-1.5 h-4 font-mono text-[10px] tabular-nums">
-          <span className="absolute left-0 text-obs-secondary">0</span>
+        <div className="relative mt-1.5 h-4 font-mono text-[10px] font-semibold tabular-nums">
+          <span className="absolute left-0 font-normal text-obs-secondary">0</span>
           <span
-            className="absolute -translate-x-1/2 whitespace-nowrap text-amber-400"
+            className="absolute -translate-x-1/2 whitespace-nowrap text-amber-700"
             style={{ left: `${warningPct}%` }}
           >
             {warning.toFixed(0)}
           </span>
           <span
-            className="absolute -translate-x-1/2 whitespace-nowrap text-red-400"
+            className="absolute -translate-x-1/2 whitespace-nowrap text-red-700"
             style={{ left: `${overflowPct}%` }}
           >
             {overflow.toFixed(0)}
           </span>
-          <span className="absolute right-0 text-obs-secondary">
+          <span className="absolute right-0 font-normal text-obs-secondary">
             {Math.round(maxScale)} cm
           </span>
         </div>

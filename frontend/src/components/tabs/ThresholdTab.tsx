@@ -141,7 +141,7 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
       <div className="space-y-4 lg:col-span-7">
         {!config && (
-          <div className="rounded-obs-md border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-300">
+          <div className="rounded-obs-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
             Thiết bị <strong>{deviceId}</strong> chưa có cấu hình trên DB. Nhập
             thông số bên dưới và lưu để kích hoạt cảnh báo.
           </div>
@@ -218,7 +218,7 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
         </div>
 
         {validationError && (
-          <p className="rounded-obs-md border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+          <p className="rounded-obs-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
             {validationError}
           </p>
         )}
@@ -227,8 +227,8 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
           <p
             className={`rounded-obs-md border px-3 py-2 text-xs ${
               feedback.type === "ok"
-                ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-400"
-                : "border-red-400/30 bg-red-500/10 text-red-400"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                : "border-red-200 bg-red-50 text-red-700"
             }`}
           >
             {feedback.text}
@@ -267,14 +267,14 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
         <div className="mt-4 space-y-3">
           <div className="flex h-5 w-full overflow-hidden rounded-full bg-obs-elevated">
             <div
-              className="bg-emerald-400 transition-all"
+              className="bg-emerald-500 transition-all"
               style={{
                 width: `${Math.min(100, (previewWarning / maxPreview) * 100)}%`,
               }}
               title="An toàn"
             />
             <div
-              className="bg-amber-400 transition-all"
+              className="bg-amber-500 transition-all"
               style={{
                 width: `${Math.min(
                   100,
@@ -283,25 +283,25 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
               }}
               title="Cảnh báo"
             />
-            <div className="flex-1 bg-red-400" title="Nguy hiểm (tràn)" />
+            <div className="flex-1 bg-red-500" title="Nguy hiểm (tràn)" />
           </div>
 
           <dl className="space-y-2 text-xs">
             <div className="flex justify-between rounded-obs-sm border border-obs-border bg-obs-surface px-3 py-2">
               <dt className="text-obs-secondary">Vùng an toàn</dt>
-              <dd className="font-mono font-semibold tabular-nums text-emerald-400">
+              <dd className="font-mono font-semibold tabular-nums text-emerald-700">
                 &lt; {previewWarning.toFixed(1)} cm
               </dd>
             </div>
             <div className="flex justify-between rounded-obs-sm border border-obs-border bg-obs-surface px-3 py-2">
               <dt className="text-obs-secondary">Ngưỡng cảnh báo</dt>
-              <dd className="font-mono font-semibold tabular-nums text-amber-400">
+              <dd className="font-mono font-semibold tabular-nums text-amber-700">
                 {previewWarning.toFixed(1)} – {safeOverflow.toFixed(1)} cm
               </dd>
             </div>
             <div className="flex justify-between rounded-obs-sm border border-obs-border bg-obs-surface px-3 py-2">
               <dt className="text-obs-secondary">Ngưỡng tràn</dt>
-              <dd className="font-mono font-semibold tabular-nums text-red-400">
+              <dd className="font-mono font-semibold tabular-nums text-red-700">
                 ≥ {safeOverflow.toFixed(1)} cm
               </dd>
             </div>
@@ -321,7 +321,7 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
           role="dialog"
           aria-modal="true"
           aria-label="Xác nhận cập nhật cấu hình trạm"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]"
         >
           <div className="w-full max-w-sm rounded-obs-lg border border-obs-border bg-obs-surface p-6 shadow-2xl">
             <h4 className="text-sm font-bold text-obs-primary">

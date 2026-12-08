@@ -102,7 +102,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>("history");
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", preferences.theme === "dark");
+    document.documentElement.classList.remove("dark");
     savePreferences(preferences);
   }, [preferences]);
 
@@ -252,20 +252,13 @@ export function App() {
         isRefreshing={isRefreshing}
         streamState={streamState}
         isStale={isStale}
-        theme={preferences.theme}
-        onToggleTheme={() =>
-          setPreferences((prev) => ({
-            ...prev,
-            theme: prev.theme === "dark" ? "light" : "dark",
-          }))
-        }
         hasAuthKey={Boolean(auth?.key || bootstrap?.public_read)}
         onOpenSettings={() => openSettingsAt("thresholds")}
       />
 
       <main className="mx-auto max-w-7xl space-y-3.5 px-4 py-4 sm:px-6">
         {networkError && (
-          <div className="rounded-obs-md border border-red-400/30 bg-red-500/10 px-3.5 py-2 text-xs text-red-400">
+          <div className="rounded-obs-md border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700">
             Không thể kết nối tới backend API:{" "}
             <span className="font-mono">{networkError.message}</span>
           </div>
@@ -312,7 +305,6 @@ export function App() {
           activeForecasts={activeForecasts}
           warningLevelCm={warningLevelCm}
           overflowLevelCm={overflowLevelCm}
-          theme={preferences.theme}
           defaultRange={preferences.defaultChartRange}
         />
 

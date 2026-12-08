@@ -13,10 +13,6 @@ interface DisplaySettingsPanelProps {
 
 const HISTORY_OPTIONS = [100, 240, 500, 1000] as const;
 const POLL_OPTIONS = [3, 5, 10, 30] as const;
-const THEME_OPTIONS = [
-  { key: "dark", label: "Obsidian (Tối)", desc: "#13111C · Tím phosphor" },
-  { key: "light", label: "Nền sáng", desc: "Tương phản cao ban ngày" },
-] as const;
 
 export function DisplaySettingsPanel({
   preferences,
@@ -26,34 +22,11 @@ export function DisplaySettingsPanel({
     <div className="space-y-5">
       <div className="border-b border-obs-border pb-3">
         <h3 className="text-sm font-bold text-obs-primary">
-          Giao diện &amp; Tùy chọn hiển thị
+          Tùy chọn hiển thị &amp; Đồng bộ
         </h3>
         <p className="mt-0.5 text-xs text-obs-secondary">
           Cấu hình được lưu tự động trên trình duyệt này
         </p>
-      </div>
-
-      <div>
-        <span className="obs-label mb-2 block">Chủ đề giao diện</span>
-        <div className="grid grid-cols-2 gap-3 sm:max-w-sm">
-          {THEME_OPTIONS.map((opt) => (
-            <button
-              key={opt.key}
-              type="button"
-              onClick={() => onUpdatePreferences({ ...preferences, theme: opt.key })}
-              className={`rounded-obs-md border p-3.5 text-left transition-colors ${
-                preferences.theme === opt.key
-                  ? "border-obs-accent bg-obs-accent-subtle text-obs-primary"
-                  : "border-obs-border bg-obs-bg text-obs-secondary hover:text-obs-primary"
-              }`}
-            >
-              <div className="text-xs font-bold text-obs-primary">{opt.label}</div>
-              <div className="mt-0.5 font-mono text-[11px] text-obs-secondary">
-                {opt.desc}
-              </div>
-            </button>
-          ))}
-        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -133,7 +106,7 @@ export function DisplaySettingsPanel({
               onChange={(e) =>
                 onUpdatePreferences({ ...preferences, autoSync: e.target.checked })
               }
-              className="h-4 w-4 accent-[#A78BFA]"
+              className="h-4 w-4 accent-[#7C3AED]"
             />
           </div>
         </div>
@@ -166,7 +139,7 @@ export function DisplaySettingsPanel({
                   soundAlert: e.target.checked,
                 })
               }
-              className="h-4 w-4 accent-[#A78BFA]"
+              className="h-4 w-4 accent-[#7C3AED]"
             />
           </div>
         </div>

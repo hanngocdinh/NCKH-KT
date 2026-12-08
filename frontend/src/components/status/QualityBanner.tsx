@@ -34,11 +34,11 @@ export function QualityBanner({ lastReceived, latest }: QualityBannerProps) {
   return (
     <div
       className={`flex items-center gap-2.5 rounded-obs-md border border-obs-border border-l-3 bg-obs-surface px-3.5 py-2 text-xs ${
-        hasError ? "border-l-red-400" : "border-l-amber-400"
+        hasError ? "border-l-red-500" : "border-l-amber-500"
       }`}
     >
       <Icon
-        className={`h-3.5 w-3.5 shrink-0 ${hasError ? "text-red-400" : "text-amber-400"}`}
+        className={`h-3.5 w-3.5 shrink-0 ${hasError ? "text-red-600" : "text-amber-600"}`}
         aria-hidden="true"
       />
       <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-obs-primary">
