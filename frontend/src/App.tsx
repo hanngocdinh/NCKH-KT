@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Activity, Cpu, Database } from "lucide-react";
 import { ApiError, loadStoredAuth, saveStoredAuth } from "./api/client";
@@ -11,11 +11,11 @@ import {
   useStations,
   useTelemetryStream,
 } from "./api/hooks";
-import type { StoredAuth } from "./api/types";
+import type { StoredAuth, TelemetryItem } from "./api/types";
 import { LevelChart } from "./components/charts/LevelChart";
 import { KpiGrid } from "./components/kpi/KpiGrid";
 import { Header } from "./components/layout/Header";
-import type { SettingsSection } from "./components/settings/SettingsModal";
+import { SettingsModal, type SettingsSection } from "./components/settings/SettingsModal";
 import { AlertHero } from "./components/status/AlertHero";
 import { QualityBanner } from "./components/status/QualityBanner";
 import { WaterGauge } from "./components/status/WaterGauge";
@@ -30,16 +30,44 @@ import {
   type UserPreferences,
 } from "./lib/preferences";
 
-const SettingsModal = lazy(async () => {
-  const mod = await import("./components/settings/SettingsModal");
-  return { default: mod.SettingsModal };
-});
-
 type TabKey = "history" | "stations" | "tech";
 
 const DEFAULT_FALLBACK_STATION = "mini-flood-station-01";
 const DEFAULT_WARNING_CM = 30;
 const DEFAULT_OVERFLOW_CM = 40;
+const DEFAULT_LIVE_MAX_AGE_SECONDS = 15;
+const STALE_CHECK_INTERVAL_MS = 2000;
+
+function computeIsStale(
+  latest: TelemetryItem | null,
+  liveMaxAgeSeconds: number,
+): boolean {
+  if (!latest) return false;
+  if (latest.stale) return true;
+  const ts = Date.parse(latest.timestamp);
+  if (Number.isNaN(ts)) return false;
+  return Date.now() - ts > liveMaxAgeSeconds * 1000;
+}
+
+function useIsTelemetryStale(
+  latest: TelemetryItem | null,
+  liveMaxAgeSeconds: number,
+): boolean {
+  const [isStale, setIsStale] = useState(() =>
+    computeIsStale(latest, liveMaxAgeSeconds),
+  );
+
+  useEffect(() => {
+    setIsStale(computeIsStale(latest, liveMaxAgeSeconds));
+    if (!latest) return;
+    const timer = window.setInterval(() => {
+      setIsStale(computeIsStale(latest, liveMaxAgeSeconds));
+    }, STALE_CHECK_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [latest, liveMaxAgeSeconds]);
+
+  return isStale;
+}
 
 function useAlertEscalationSound(
   deviceId: string,
@@ -142,7 +170,18 @@ export function App() {
   );
 
   const snapshot = snapshotQuery.data;
-  const latest = snapshot?.current_inference ?? snapshot?.last_received ?? null;
+  const rawLatest = snapshot?.current_inference ?? snapshot?.last_received ?? null;
+  const isStale = useIsTelemetryStale(
+    rawLatest,
+    bootstrap?.live_max_age_seconds ?? DEFAULT_LIVE_MAX_AGE_SECONDS,
+  );
+  const latest = useMemo(
+    () =>
+      rawLatest && isStale && !rawLatest.stale
+        ? { ...rawLatest, stale: true }
+        : rawLatest,
+    [rawLatest, isStale],
+  );
   const measurement = snapshot?.current_measurement ?? null;
   const historyRows = historyQuery.data?.items ?? [];
 
@@ -158,12 +197,12 @@ export function App() {
   );
 
   const warningLevelCm =
-    latest?.warning_level_cm ??
     stationConfigQuery.data?.warning_level_cm ??
+    latest?.warning_level_cm ??
     DEFAULT_WARNING_CM;
   const overflowLevelCm =
-    latest?.overflow_level_cm ??
     stationConfigQuery.data?.overflow_level_cm ??
+    latest?.overflow_level_cm ??
     DEFAULT_OVERFLOW_CM;
 
   const handleSaveAuth = (next: StoredAuth | null) => {
@@ -212,7 +251,7 @@ export function App() {
         onRefresh={handleManualRefresh}
         isRefreshing={isRefreshing}
         streamState={streamState}
-        isStale={Boolean(latest?.stale)}
+        isStale={isStale}
         theme={preferences.theme}
         onToggleTheme={() =>
           setPreferences((prev) => ({
@@ -224,21 +263,20 @@ export function App() {
         onOpenSettings={() => openSettingsAt("thresholds")}
       />
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-7xl space-y-3.5 px-4 py-4 sm:px-6">
         {networkError && (
-          <div className="rounded-obs-lg border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+          <div className="rounded-obs-md border border-red-400/30 bg-red-500/10 px-3.5 py-2 text-xs text-red-400">
             Không thể kết nối tới backend API:{" "}
-            <span className="font-mono text-xs">{networkError.message}</span>
+            <span className="font-mono">{networkError.message}</span>
           </div>
         )}
 
         <QualityBanner
           lastReceived={snapshot?.last_received ?? null}
           latest={latest}
-          modelReady={snapshot?.model_ready ?? healthQuery.data?.model_ready}
         />
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
           <div className="lg:col-span-7">
             <AlertHero
               latest={latest}
@@ -264,9 +302,12 @@ export function App() {
           warningLevelCm={warningLevelCm}
           overflowLevelCm={overflowLevelCm}
           forecasts={activeForecasts}
+          modelReady={snapshot?.model_ready ?? healthQuery.data?.model_ready ?? false}
+          inferenceStatus={latest?.inference?.status}
         />
 
         <LevelChart
+          key={activeDeviceId}
           rows={historyRows}
           activeForecasts={activeForecasts}
           warningLevelCm={warningLevelCm}
@@ -279,7 +320,7 @@ export function App() {
           <div
             role="tablist"
             aria-label="Dữ liệu quan trắc và chẩn đoán"
-            className="flex flex-wrap items-center gap-2 border-b border-obs-border px-5 pt-3"
+            className="flex flex-wrap items-center gap-1 border-b border-obs-border px-4 pt-1.5"
           >
             {tabs.map(({ key, label, Icon }) => {
               const active = activeTab === key;
@@ -290,20 +331,20 @@ export function App() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveTab(key)}
-                  className={`inline-flex min-h-10 items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs font-semibold transition-colors sm:text-sm ${
+                  className={`inline-flex h-9 items-center gap-1.5 border-b-2 px-3 text-xs font-semibold transition-colors ${
                     active
                       ? "border-obs-accent text-obs-accent"
                       : "border-transparent text-obs-secondary hover:text-obs-primary"
                   }`}
                 >
-                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{label}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="p-6">
+          <div className="p-4">
             {activeTab === "history" && (
               <HistoryTab
                 deviceId={activeDeviceId}
@@ -333,30 +374,26 @@ export function App() {
         </section>
       </main>
 
-      {effectiveSettingsOpen && (
-        <Suspense fallback={null}>
-          <SettingsModal
-            open={effectiveSettingsOpen}
-            canClose={!forceAuthSettings}
-            section={effectiveSection}
-            onChangeSection={setSettingsSection}
-            onClose={() => setSettingsOpen(false)}
-            deviceId={activeDeviceId}
-            stationConfig={stationConfigQuery.data}
-            preferences={preferences}
-            onUpdatePreferences={setPreferences}
-            auth={auth}
-            dashboardKeyConfigured={bootstrap?.dashboard_key_configured ?? false}
-            authErrorMessage={
-              authFailed
-                ? "Mã khoá hiện tại không hợp lệ hoặc chưa đủ quyền. Vui lòng kiểm tra lại."
-                : null
-            }
-            onSaveAuth={handleSaveAuth}
-            streamState={streamState}
-          />
-        </Suspense>
-      )}
+      <SettingsModal
+        open={effectiveSettingsOpen}
+        canClose={!forceAuthSettings}
+        section={effectiveSection}
+        onChangeSection={setSettingsSection}
+        onClose={() => setSettingsOpen(false)}
+        deviceId={activeDeviceId}
+        stationConfig={stationConfigQuery.data}
+        preferences={preferences}
+        onUpdatePreferences={setPreferences}
+        auth={auth}
+        dashboardKeyConfigured={bootstrap?.dashboard_key_configured ?? false}
+        authErrorMessage={
+          authFailed
+            ? "Mã khoá hiện tại không hợp lệ hoặc chưa đủ quyền. Vui lòng kiểm tra lại."
+            : null
+        }
+        onSaveAuth={handleSaveAuth}
+        streamState={streamState}
+      />
     </div>
   );
 }

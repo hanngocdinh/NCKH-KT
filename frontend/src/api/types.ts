@@ -4,6 +4,7 @@ export interface BootstrapInfo {
   public_read: boolean;
   dashboard_key_configured: boolean;
   dashboard_refresh_seconds: number;
+  live_max_age_seconds?: number;
 }
 
 export interface StationSummary {

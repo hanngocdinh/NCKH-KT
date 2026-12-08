@@ -104,7 +104,7 @@ export function DisplaySettingsPanel({
               Tự động kiểm tra trạng thái kết nối thiết bị
             </div>
             <div className="text-[11px] text-obs-secondary">
-              Đồng bộ dự phòng khi thiết bị ngưng gửi mẫu qua SSE
+              Đồng bộ dự phòng khi thiết bị ngưng gửi mẫu qua WebSocket
             </div>
           </div>
           <div className="flex items-center gap-2">

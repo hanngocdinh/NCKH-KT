@@ -12,6 +12,7 @@ def _make_app_client(
     *,
     dashboard_api_key: str | None = "dash-secret",
     dashboard_public_read: bool = False,
+    frontend_dist=None,
 ):
     make_bundle(tmp_path / "models")
     settings = MiniFloodSettings(
@@ -22,7 +23,7 @@ def _make_app_client(
         dashboard_public_read=dashboard_public_read,
         notification_worker_enabled=False,
     )
-    return TestClient(create_app(settings))
+    return TestClient(create_app(settings, frontend_dist=frontend_dist))
 
 
 def test_dashboard_key_authorizes_dashboard_but_not_telemetry(tmp_path):
@@ -138,16 +139,39 @@ def test_public_read_allows_get_but_protects_writes(tmp_path):
         )
 
 
-def test_built_frontend_spa_is_served_when_present(tmp_path):
-    from pathlib import Path
+def test_built_frontend_spa_is_served_even_when_built_after_startup(tmp_path):
+    fake_dist = tmp_path / "dist"
+    secret_outside = tmp_path / "outside.txt"
+    secret_outside.write_text("do-not-leak", encoding="utf-8")
 
-    dist_index = Path(__file__).resolve().parents[1] / "frontend" / "dist" / "index.html"
-    if not dist_index.is_file():
-        return
-    with _make_app_client(tmp_path, dashboard_api_key="dash-secret") as client:
+    with _make_app_client(
+        tmp_path, dashboard_api_key="dash-secret", frontend_dist=fake_dist
+    ) as client:
+        # Before npm run build creates dist/index.html -> 404
+        assert client.get("/").status_code == 404
+
+        # Simulate npm run build completing while uvicorn is already running
+        (fake_dist / "assets").mkdir(parents=True)
+        (fake_dist / "index.html").write_text(
+            "<!doctype html><title>Giám sát Mực nước</title>",
+            encoding="utf-8",
+        )
+        (fake_dist / "assets" / "app.js").write_text(
+            "console.log('ready');", encoding="utf-8"
+        )
+
         root_resp = client.get("/")
         assert root_resp.status_code == 200
-        assert "Giám sát" in root_resp.text
-        missing_api = client.get("/api/v2/does-not-exist")
-        assert missing_api.status_code == 404
+        assert "Giám sát Mực nước" in root_resp.text
+
+        asset_resp = client.get("/assets/app.js")
+        assert asset_resp.status_code == 200
+        assert "ready" in asset_resp.text
+
+        # Unknown /api/* routes still return 404 JSON
+        assert client.get("/api/v2/does-not-exist").status_code == 404
+
+        # Path traversal attempt never leaks files outside dist
+        traversal = client.get("/..%2Foutside.txt")
+        assert "do-not-leak" not in traversal.text
 

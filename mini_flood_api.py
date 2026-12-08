@@ -18,7 +18,6 @@ from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
 
 from mini_flood import MiniFloodService, MiniFloodSettings
 from mini_flood.mdns_advertiser import MdnsAdvertiser
@@ -26,7 +25,11 @@ from mini_flood.schemas import ExperimentStart, StationConfigUpdate, TelemetryPa
 from mini_flood.service import StationNotConfiguredError
 
 
-def create_app(settings: MiniFloodSettings | None = None) -> FastAPI:
+def create_app(
+    settings: MiniFloodSettings | None = None,
+    *,
+    frontend_dist: Path | None = None,
+) -> FastAPI:
     resolved = settings or MiniFloodSettings.from_env()
     service = MiniFloodService(resolved)
     stop_event = threading.Event()
@@ -123,6 +126,7 @@ def create_app(settings: MiniFloodSettings | None = None) -> FastAPI:
             "public_read": resolved.dashboard_public_read,
             "dashboard_key_configured": resolved.dashboard_api_key is not None,
             "dashboard_refresh_seconds": resolved.notifications.dashboard_refresh_seconds,
+            "live_max_age_seconds": resolved.ai.data.live_max_age_seconds,
         }
 
     @api.get("/api/v2/health")
@@ -345,26 +349,22 @@ def create_app(settings: MiniFloodSettings | None = None) -> FastAPI:
         finally:
             await service.broadcaster.unsubscribe(queue)
 
-    frontend_dist = (Path(__file__).resolve().parent / "frontend" / "dist").resolve()
-    index_file = frontend_dist / "index.html"
-    if index_file.is_file():
-        assets_dir = frontend_dist / "assets"
-        if assets_dir.is_dir():
-            api.mount(
-                "/assets",
-                StaticFiles(directory=str(assets_dir)),
-                name="frontend-assets",
-            )
+    dist_dir = (
+        frontend_dist or (Path(__file__).resolve().parent / "frontend" / "dist")
+    ).resolve()
 
-        @api.get("/{full_path:path}", include_in_schema=False)
-        def serve_spa(full_path: str):
-            if full_path == "api" or full_path.startswith("api/"):
-                raise HTTPException(status_code=404, detail="Not Found")
-            if full_path:
-                candidate = (frontend_dist / full_path).resolve()
-                if candidate.is_relative_to(frontend_dist) and candidate.is_file():
-                    return FileResponse(candidate)
-            return FileResponse(index_file)
+    @api.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str):
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+        index_file = dist_dir / "index.html"
+        if not index_file.is_file():
+            raise HTTPException(status_code=404, detail="Not Found")
+        if full_path:
+            candidate = (dist_dir / full_path).resolve()
+            if candidate.is_relative_to(dist_dir) and candidate.is_file():
+                return FileResponse(candidate)
+        return FileResponse(index_file)
 
     return api
 

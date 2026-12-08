@@ -12,6 +12,7 @@ interface AuthSettingsPanelProps {
 }
 
 const STREAM_STATUS_TEXT: Record<StreamState, string> = {
+  idle: "Chờ xác thực",
   connected: "Đã kết nối",
   error: "Gián đoạn",
   connecting: "Đang kết nối",
@@ -67,7 +68,7 @@ export function AuthSettingsPanel({
         </h3>
         <p className="mt-0.5 text-xs text-obs-secondary">
           Endpoint: <code className="font-mono text-obs-primary">/api/v2</code> ·
-          Luồng SSE:{" "}
+          Luồng WebSocket:{" "}
           <span className="font-semibold text-obs-primary">
             {STREAM_STATUS_TEXT[streamState]}
           </span>

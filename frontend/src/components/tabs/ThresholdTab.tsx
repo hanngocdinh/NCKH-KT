@@ -14,6 +14,13 @@ interface ThresholdTabProps {
   auth: StoredAuth | null;
 }
 
+interface ThresholdDraft {
+  overflow_level_cm: string;
+  warning_margin_cm: string;
+  hysteresis_cm: string;
+  recovery_hold_seconds: string;
+}
+
 const DEFAULTS: StationConfigUpdate = {
   overflow_level_cm: 40,
   warning_margin_cm: 10,
@@ -21,8 +28,32 @@ const DEFAULTS: StationConfigUpdate = {
   recovery_hold_seconds: 120,
 };
 
+function toDraft(source: StationConfigUpdate): ThresholdDraft {
+  return {
+    overflow_level_cm: String(source.overflow_level_cm),
+    warning_margin_cm: String(source.warning_margin_cm),
+    hysteresis_cm: String(source.hysteresis_cm),
+    recovery_hold_seconds: String(source.recovery_hold_seconds),
+  };
+}
+
+function parseField(raw: string): number {
+  const trimmed = raw.trim();
+  return trimmed === "" ? Number.NaN : Number(trimmed);
+}
+
+function parseDraft(draft: ThresholdDraft): StationConfigUpdate {
+  const hold = parseField(draft.recovery_hold_seconds);
+  return {
+    overflow_level_cm: parseField(draft.overflow_level_cm),
+    warning_margin_cm: parseField(draft.warning_margin_cm),
+    hysteresis_cm: parseField(draft.hysteresis_cm),
+    recovery_hold_seconds: Number.isFinite(hold) ? Math.round(hold) : hold,
+  };
+}
+
 export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
-  const [form, setForm] = useState<StationConfigUpdate>(DEFAULTS);
+  const [draft, setDraft] = useState<ThresholdDraft>(() => toDraft(DEFAULTS));
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "ok" | "err";
@@ -33,31 +64,49 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
   const testNotifMutation = useSendTestNotification(deviceId, auth);
 
   useEffect(() => {
-    if (config) {
-      setForm({
-        overflow_level_cm: config.overflow_level_cm,
-        warning_margin_cm: config.warning_margin_cm,
-        hysteresis_cm: config.hysteresis_cm,
-        recovery_hold_seconds: config.recovery_hold_seconds,
-      });
-    } else {
-      setForm(DEFAULTS);
-    }
+    setDraft(toDraft(config ?? DEFAULTS));
     setFeedback(null);
   }, [config, deviceId]);
 
-  const validationError = validateStationConfig(form);
-  const previewWarning = Math.max(
-    0,
-    form.overflow_level_cm - form.warning_margin_cm,
-  );
-  const maxPreview = Math.max(form.overflow_level_cm * 1.25, 50);
+  useEffect(() => {
+    if (!confirmOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        setConfirmOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+  }, [confirmOpen]);
+
+  const parsed = parseDraft(draft);
+  const validationError = validateStationConfig(parsed);
+
+  const safeOverflow = Number.isFinite(parsed.overflow_level_cm)
+    ? parsed.overflow_level_cm
+    : DEFAULTS.overflow_level_cm;
+  const safeMargin = Number.isFinite(parsed.warning_margin_cm)
+    ? parsed.warning_margin_cm
+    : DEFAULTS.warning_margin_cm;
+  const safeHysteresis = Number.isFinite(parsed.hysteresis_cm)
+    ? parsed.hysteresis_cm
+    : DEFAULTS.hysteresis_cm;
+  const safeHold = Number.isFinite(parsed.recovery_hold_seconds)
+    ? parsed.recovery_hold_seconds
+    : DEFAULTS.recovery_hold_seconds;
+
+  const previewWarning = Math.max(0, safeOverflow - safeMargin);
+  const maxPreview = Math.max(safeOverflow * 1.25, 50);
 
   const handleConfirmSave = async () => {
+    if (validationError) return;
     setConfirmOpen(false);
     setFeedback(null);
     try {
-      await updateMutation.mutateAsync(form);
+      await updateMutation.mutateAsync(parsed);
       setFeedback({ type: "ok", text: "Đã lưu cấu hình ngưỡng trạm thành công." });
     } catch (err) {
       setFeedback({
@@ -105,11 +154,11 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
               type="number"
               step="0.5"
               min="0.5"
-              value={form.overflow_level_cm}
+              value={draft.overflow_level_cm}
               onChange={(e) =>
-                setForm((prev) => ({
+                setDraft((prev) => ({
                   ...prev,
-                  overflow_level_cm: Number(e.target.value),
+                  overflow_level_cm: e.target.value,
                 }))
               }
               className="h-10 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 font-mono text-sm text-obs-primary focus:border-obs-accent"
@@ -122,11 +171,11 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
               type="number"
               step="0.5"
               min="0.5"
-              value={form.warning_margin_cm}
+              value={draft.warning_margin_cm}
               onChange={(e) =>
-                setForm((prev) => ({
+                setDraft((prev) => ({
                   ...prev,
-                  warning_margin_cm: Number(e.target.value),
+                  warning_margin_cm: e.target.value,
                 }))
               }
               className="h-10 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 font-mono text-sm text-obs-primary focus:border-obs-accent"
@@ -139,11 +188,11 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
               type="number"
               step="0.5"
               min="0"
-              value={form.hysteresis_cm}
+              value={draft.hysteresis_cm}
               onChange={(e) =>
-                setForm((prev) => ({
+                setDraft((prev) => ({
                   ...prev,
-                  hysteresis_cm: Number(e.target.value),
+                  hysteresis_cm: e.target.value,
                 }))
               }
               className="h-10 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 font-mono text-sm text-obs-primary focus:border-obs-accent"
@@ -156,11 +205,11 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
               type="number"
               step="10"
               min="0"
-              value={form.recovery_hold_seconds}
+              value={draft.recovery_hold_seconds}
               onChange={(e) =>
-                setForm((prev) => ({
+                setDraft((prev) => ({
                   ...prev,
-                  recovery_hold_seconds: Math.round(Number(e.target.value)),
+                  recovery_hold_seconds: e.target.value,
                 }))
               }
               className="h-10 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 font-mono text-sm text-obs-primary focus:border-obs-accent"
@@ -209,7 +258,6 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
         </div>
       </div>
 
-      {/* Live Preview Panel */}
       <div className="rounded-obs-lg border border-obs-border bg-obs-bg p-5 lg:col-span-5">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 text-obs-accent" aria-hidden="true" />
@@ -230,7 +278,7 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
               style={{
                 width: `${Math.min(
                   100,
-                  ((form.overflow_level_cm - previewWarning) / maxPreview) * 100,
+                  (Math.max(0, safeOverflow - previewWarning) / maxPreview) * 100,
                 )}%`,
               }}
               title="Cảnh báo"
@@ -248,29 +296,33 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
             <div className="flex justify-between rounded-obs-sm border border-obs-border bg-obs-surface px-3 py-2">
               <dt className="text-obs-secondary">Ngưỡng cảnh báo</dt>
               <dd className="font-mono font-semibold tabular-nums text-amber-400">
-                {previewWarning.toFixed(1)} – {form.overflow_level_cm.toFixed(1)} cm
+                {previewWarning.toFixed(1)} – {safeOverflow.toFixed(1)} cm
               </dd>
             </div>
             <div className="flex justify-between rounded-obs-sm border border-obs-border bg-obs-surface px-3 py-2">
               <dt className="text-obs-secondary">Ngưỡng tràn</dt>
               <dd className="font-mono font-semibold tabular-nums text-red-400">
-                ≥ {form.overflow_level_cm.toFixed(1)} cm
+                ≥ {safeOverflow.toFixed(1)} cm
               </dd>
             </div>
             <div className="flex justify-between rounded-obs-sm border border-obs-border bg-obs-surface px-3 py-2">
               <dt className="text-obs-secondary">Hạ cảnh báo khi dưới</dt>
               <dd className="font-mono font-semibold tabular-nums text-obs-primary">
-                {Math.max(0, previewWarning - form.hysteresis_cm).toFixed(1)} cm (
-                {form.recovery_hold_seconds}s)
+                {Math.max(0, previewWarning - safeHysteresis).toFixed(1)} cm (
+                {safeHold}s)
               </dd>
             </div>
           </dl>
         </div>
       </div>
 
-      {/* Confirmation Dialog */}
       {confirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xác nhận cập nhật cấu hình trạm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
           <div className="w-full max-w-sm rounded-obs-lg border border-obs-border bg-obs-surface p-6 shadow-2xl">
             <h4 className="text-sm font-bold text-obs-primary">
               Xác nhận cập nhật cấu hình trạm
@@ -281,7 +333,7 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
               báo <strong className="text-obs-primary">{previewWarning.toFixed(1)} cm</strong>,
               Mức tràn{" "}
               <strong className="text-obs-primary">
-                {form.overflow_level_cm.toFixed(1)} cm
+                {safeOverflow.toFixed(1)} cm
               </strong>
               .
             </p>

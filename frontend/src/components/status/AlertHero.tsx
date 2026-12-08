@@ -21,7 +21,7 @@ function getAlertVisuals(alertLevel: number | null): AlertVisuals {
     return {
       stripe: "border-l-red-400",
       badge: "border-red-400/40 bg-red-500/15 text-red-400",
-      title: "Cảnh báo mức tràn — cần kiểm tra ngay",
+      title: "Cảnh báo mức tràn — kiểm tra ngay",
       Icon: AlertOctagon,
     };
   }
@@ -44,7 +44,7 @@ function getAlertVisuals(alertLevel: number | null): AlertVisuals {
   return {
     stripe: "border-l-obs-accent",
     badge: "border-obs-border bg-obs-elevated text-obs-primary",
-    title: "Đang chờ dữ liệu đánh giá",
+    title: "Đang chờ dữ liệu từ thiết bị",
     Icon: Clock,
   };
 }
@@ -55,7 +55,7 @@ function describeModelStatus(
 ): string {
   if (inferenceStatus === "ready") return "SẴN SÀNG";
   if (inferenceStatus === "warming_up") return "KHỞI ĐỘNG";
-  return modelReady ? "CHỜ MẪU" : "CHƯA SẴN SÀNG";
+  return modelReady ? "CHỜ MẪU" : "CHƯA NẠP";
 }
 
 export function AlertHero({ latest, modelReady }: AlertHeroProps) {
@@ -64,7 +64,7 @@ export function AlertHero({ latest, modelReady }: AlertHeroProps) {
   const label =
     alertLevel !== null && alertLevel in ALERT_LABELS
       ? ALERT_LABELS[alertLevel]
-      : "Chưa đủ dữ liệu";
+      : "Chờ dữ liệu";
 
   const { stripe, badge, title, Icon } = getAlertVisuals(alertLevel);
   const factor = latest?.main_factor || title;
@@ -75,58 +75,53 @@ export function AlertHero({ latest, modelReady }: AlertHeroProps) {
   const qualityText =
     latest?.quality_status === "valid"
       ? "HỢP LỆ"
-      : (latest?.quality_status ?? "CHƯA CÓ").toUpperCase();
+      : (latest?.quality_status ?? "—").toUpperCase();
 
   return (
     <section
       aria-label="Trạng thái cảnh báo hiện tại"
-      className={`flex h-full flex-col justify-between rounded-obs-lg border border-obs-border border-l-4 bg-obs-surface p-6 ${stripe}`}
+      className={`flex h-full flex-col justify-between gap-3 rounded-obs-lg border border-obs-border border-l-3 bg-obs-surface p-4 ${stripe}`}
     >
-      <div>
-        <div className="obs-label">Trạng thái vận hành</div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-4">
-          <div
-            className={`inline-flex items-center gap-2 rounded-obs-md border px-3.5 py-2 font-mono text-sm font-bold tracking-wider uppercase ${badge}`}
-          >
-            <Icon className="h-4 w-4" aria-hidden="true" />
-            <span>{label}</span>
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-bold leading-snug text-obs-primary sm:text-xl">
-              {factor}
-            </h2>
-            <p className="mt-1 text-xs text-obs-secondary">
-              <span className="tabular-nums">{updatedText}</span> · Mẫu đo lúc{" "}
-              <span className="font-mono font-medium text-obs-primary">
-                {formatVnTime(latest?.timestamp)}
-              </span>
-              {latest?.safety_override ? " · Kích hoạt trực tiếp bởi cảm biến" : ""}
-            </p>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="obs-label">Trạng thái vận hành</span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="rounded-obs-sm border border-obs-border bg-obs-elevated px-2 py-0.5 font-mono text-[10px] text-obs-secondary">
+            MẪU: <strong className="text-obs-primary">{qualityText}</strong>
+          </span>
+          <span className="rounded-obs-sm border border-obs-border bg-obs-elevated px-2 py-0.5 font-mono text-[10px] text-obs-secondary">
+            AI:{" "}
+            <strong className="text-obs-primary">
+              {describeModelStatus(latest?.inference?.status, modelReady)}
+            </strong>
+          </span>
         </div>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-obs-sm border border-obs-border bg-obs-elevated px-2.5 py-1 font-mono text-[11px] text-obs-secondary">
-          CHẤT LƯỢNG:{" "}
-          <strong className="font-semibold text-obs-primary">{qualityText}</strong>
-        </span>
-        <span className="inline-flex items-center gap-1.5 rounded-obs-sm border border-obs-border bg-obs-elevated px-2.5 py-1 font-mono text-[11px] text-obs-secondary">
-          MÔ HÌNH AI:{" "}
-          <strong className="font-semibold text-obs-primary">
-            {describeModelStatus(latest?.inference?.status, modelReady)}
-          </strong>
-        </span>
-        {latest?.alert_source && (
-          <span className="inline-flex items-center gap-1.5 rounded-obs-sm border border-obs-border bg-obs-elevated px-2.5 py-1 font-mono text-[11px] text-obs-secondary">
-            NGUỒN:{" "}
-            <strong className="font-semibold text-obs-primary">
-              {latest.alert_source === "model" ? "DỰ BÁO AI" : "CẢM BIẾN"}
-            </strong>
-          </span>
-        )}
+      <div className="flex flex-wrap items-center gap-3">
+        <div
+          className={`inline-flex items-center gap-1.5 rounded-obs-sm border px-3 py-1.5 font-mono text-xs font-bold tracking-wider uppercase ${badge}`}
+        >
+          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{label}</span>
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-base font-bold text-obs-primary">
+            {factor}
+          </h2>
+          <p className="text-xs text-obs-secondary">
+            <span className="tabular-nums">{updatedText}</span>
+            {latest?.timestamp ? (
+              <>
+                {" · "}
+                <span className="font-mono text-obs-primary">
+                  {formatVnTime(latest.timestamp)}
+                </span>
+              </>
+            ) : null}
+            {latest?.safety_override ? " · Cảm biến kích hoạt" : ""}
+          </p>
+        </div>
       </div>
     </section>
   );

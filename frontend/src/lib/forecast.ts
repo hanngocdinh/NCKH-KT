@@ -123,5 +123,5 @@ export function selectModelForecasts(
     .sort((a, b) => a - b)) {
     sorted[key] = selected[key];
   }
-  return { selected, issues };
+  return { selected: sorted, issues };
 }

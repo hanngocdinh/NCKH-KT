@@ -30,33 +30,12 @@ interface SettingsModalProps {
 const NAV_ITEMS: ReadonlyArray<{
   key: SettingsSection;
   label: string;
-  desc: string;
   Icon: typeof Sliders;
 }> = [
-  {
-    key: "thresholds",
-    label: "Ngưỡng cảnh báo",
-    desc: "Mức tràn, vùng đệm & thử thông báo",
-    Icon: Sliders,
-  },
-  {
-    key: "display",
-    label: "Giao diện & Đồng bộ",
-    desc: "Chế độ Obsidian/Sáng, biểu đồ, âm báo",
-    Icon: MonitorCog,
-  },
-  {
-    key: "sessions",
-    label: "Phiên đo & Dữ liệu",
-    desc: "Gắn nhãn đợt đo & xuất CSV",
-    Icon: Database,
-  },
-  {
-    key: "auth",
-    label: "Kết nối & Bảo mật",
-    desc: "Khoá API & trạng thái máy chủ",
-    Icon: KeyRound,
-  },
+  { key: "thresholds", label: "Ngưỡng cảnh báo", Icon: Sliders },
+  { key: "display", label: "Giao diện & Đồng bộ", Icon: MonitorCog },
+  { key: "sessions", label: "Phiên đo & Dữ liệu", Icon: Database },
+  { key: "auth", label: "Kết nối & Bảo mật", Icon: KeyRound },
 ];
 
 export function SettingsModal({
@@ -91,22 +70,19 @@ export function SettingsModal({
       role="dialog"
       aria-modal="true"
       aria-label="Cài đặt hệ thống"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-5"
     >
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-obs-lg border border-obs-border bg-obs-surface shadow-2xl">
-        <div className="flex items-center justify-between border-b border-obs-border px-6 py-4">
-          <div>
-            <div className="obs-label">Hệ thống</div>
-            <h2 className="mt-0.5 text-base font-bold text-obs-primary sm:text-lg">
-              Cài đặt &amp; Cấu hình
-            </h2>
-          </div>
+      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-obs-lg border border-obs-border bg-obs-surface shadow-2xl">
+        <div className="flex items-center justify-between border-b border-obs-border px-5 py-3.5">
+          <h2 className="text-sm font-bold text-obs-primary sm:text-base">
+            Cài đặt hệ thống
+          </h2>
           {canClose && (
             <button
               type="button"
               aria-label="Đóng cài đặt"
               onClick={onClose}
-              className="flex h-9 w-9 items-center justify-center rounded-obs-md border border-obs-border bg-obs-elevated text-obs-secondary transition-colors hover:border-obs-accent hover:text-obs-primary"
+              className="flex h-8 w-8 items-center justify-center rounded-obs-sm border border-obs-border bg-obs-elevated text-obs-secondary transition-colors hover:border-obs-accent hover:text-obs-primary"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -116,9 +92,9 @@ export function SettingsModal({
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <nav
             aria-label="Danh mục cài đặt"
-            className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-obs-border bg-obs-bg p-3 md:w-64 md:flex-col md:border-r md:border-b-0"
+            className="flex shrink-0 gap-1 overflow-x-auto border-b border-obs-border bg-obs-bg p-2.5 md:w-52 md:flex-col md:border-r md:border-b-0"
           >
-            {NAV_ITEMS.map(({ key, label, desc, Icon }) => {
+            {NAV_ITEMS.map(({ key, label, Icon }) => {
               const active = section === key;
               const lockedOut = !canClose && key !== "auth";
               return (
@@ -127,35 +103,27 @@ export function SettingsModal({
                   type="button"
                   disabled={lockedOut}
                   onClick={() => onChangeSection(key)}
-                  className={`flex shrink-0 items-start gap-3 rounded-obs-md border px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                  className={`flex shrink-0 items-center gap-2.5 rounded-obs-sm border px-3 py-2 text-left text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
                     active
                       ? "border-obs-accent bg-obs-surface text-obs-accent"
-                      : "border-transparent text-obs-primary hover:bg-obs-surface/60"
+                      : "border-transparent text-obs-secondary hover:bg-obs-surface/60 hover:text-obs-primary"
                   }`}
                 >
-                  <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold sm:text-sm">{label}</div>
-                    <div className="hidden text-[11px] leading-snug text-obs-secondary md:block">
-                      {desc}
-                    </div>
-                  </div>
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{label}</span>
                 </button>
               );
             })}
           </nav>
 
-          <div className="min-h-0 flex-1 overflow-y-auto p-6">
+          <div className="min-h-0 flex-1 overflow-y-auto p-5">
             {section === "thresholds" && (
               <div className="space-y-4">
-                <div className="border-b border-obs-border pb-3">
+                <div className="flex items-baseline justify-between border-b border-obs-border pb-2.5">
                   <h3 className="text-sm font-bold text-obs-primary">
-                    Ngưỡng cảnh báo cho trạm{" "}
+                    Ngưỡng trạm{" "}
                     <span className="font-mono text-obs-accent">{deviceId}</span>
                   </h3>
-                  <p className="mt-0.5 text-xs text-obs-secondary">
-                    Thay đổi có hiệu lực ngay với bộ đánh giá cảnh báo và Telegram/Email
-                  </p>
                 </div>
                 <ThresholdTab
                   deviceId={deviceId}

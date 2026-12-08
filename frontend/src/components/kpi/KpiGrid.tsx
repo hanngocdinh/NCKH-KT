@@ -17,6 +17,8 @@ interface KpiGridProps {
   warningLevelCm: number | null;
   overflowLevelCm: number | null;
   forecasts: Record<number, ValidatedForecast>;
+  modelReady?: boolean;
+  inferenceStatus?: string;
 }
 
 export function KpiGrid({
@@ -26,6 +28,8 @@ export function KpiGrid({
   warningLevelCm,
   overflowLevelCm,
   forecasts,
+  modelReady = false,
+  inferenceStatus,
 }: KpiGridProps) {
   const horizons = Object.keys(forecasts)
     .map(Number)
@@ -36,18 +40,20 @@ export function KpiGrid({
       ? Math.round((waterLevelCm / overflowLevelCm) * 100)
       : null;
 
+  const gridCols =
+    horizons.length === 0 ? "sm:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-5";
+
   return (
     <section
       aria-label="Chỉ số cảm biến và dự báo AI"
-      className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5"
+      className={`grid grid-cols-1 gap-3 ${gridCols}`}
     >
-      {/* Current Water Level */}
-      <div className="rounded-obs-lg border border-obs-border bg-obs-surface p-6">
+      <div className="rounded-obs-lg border border-obs-border bg-obs-surface p-4">
         <div className="flex items-center justify-between">
-          <span className="obs-label">Mực nước hợp lệ</span>
-          <Waves className="h-4 w-4 text-obs-accent" aria-hidden="true" />
+          <span className="obs-label">Mực nước</span>
+          <Waves className="h-3.5 w-3.5 text-obs-accent" aria-hidden="true" />
         </div>
-        <div className="font-display mt-3 flex items-baseline gap-1.5 text-2xl text-obs-primary">
+        <div className="font-display mt-2 flex items-baseline gap-1 text-xl text-obs-primary">
           {waterLevelCm !== null ? (
             <>
               <span>{waterLevelCm.toFixed(1)}</span>
@@ -56,23 +62,26 @@ export function KpiGrid({
               </span>
             </>
           ) : (
-            <span className="text-lg font-semibold text-obs-secondary">Chưa có</span>
+            <span className="text-base font-semibold text-obs-secondary">
+              Chưa có
+            </span>
           )}
         </div>
-        <div className="mt-2 text-xs text-obs-secondary">
-          {overflowPct !== null ? `${overflowPct}% so với mức tràn` : "Chờ mẫu hợp lệ"}
+        <div className="mt-1 text-[11px] text-obs-secondary">
+          {overflowPct !== null ? `${overflowPct}% mức tràn` : "Chờ mẫu hợp lệ"}
         </div>
       </div>
 
-      {/* Rain Rate */}
-      <div className="rounded-obs-lg border border-obs-border bg-obs-surface p-6">
+      <div className="rounded-obs-lg border border-obs-border bg-obs-surface p-4">
         <div className="flex items-center justify-between">
           <span className="obs-label">Cường độ mưa</span>
-          <CloudRain className="h-4 w-4 text-obs-secondary" aria-hidden="true" />
+          <CloudRain className="h-3.5 w-3.5 text-obs-secondary" aria-hidden="true" />
         </div>
-        <div className="font-display mt-3 flex items-baseline gap-1.5 text-2xl text-obs-primary">
+        <div className="font-display mt-2 flex items-baseline gap-1 text-xl text-obs-primary">
           {rainRateMmh === null ? (
-            <span className="text-lg font-semibold text-obs-secondary">Chưa có</span>
+            <span className="text-base font-semibold text-obs-secondary">
+              Chưa có
+            </span>
           ) : rainValid ? (
             <>
               <span>{rainRateMmh.toFixed(1)}</span>
@@ -81,21 +90,20 @@ export function KpiGrid({
               </span>
             </>
           ) : (
-            <span className="text-lg font-semibold text-obs-secondary">
+            <span className="text-base font-semibold text-obs-secondary">
               Không hợp lệ
             </span>
           )}
         </div>
-        <div className="mt-2 text-xs text-obs-secondary">
+        <div className="mt-1 text-[11px] text-obs-secondary">
           {rainRateMmh === null
             ? "Chờ mẫu hợp lệ"
             : rainValid
               ? describeRainRate(rainRateMmh)
-              : "Cảm biến mưa báo lỗi"}
+              : "Cảm biến mưa lỗi"}
         </div>
       </div>
 
-      {/* Dynamic AI Forecast Cards */}
       {horizons.length > 0 ? (
         horizons.map((horizon) => {
           const item = forecasts[horizon];
@@ -114,73 +122,83 @@ export function KpiGrid({
               ? "border-amber-400/50"
               : "border-obs-border";
 
-          const deltaBadge = (() => {
-            if (delta === null) return null;
-            if (delta > 0.1) {
-              return (
-                <span
-                  className={`inline-flex items-center gap-0.5 rounded-obs-sm px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
-                    isDanger
-                      ? "bg-red-500/15 text-red-400"
-                      : isWarn
-                        ? "bg-amber-500/15 text-amber-400"
-                        : "bg-obs-accent-subtle text-obs-accent"
-                  }`}
-                >
-                  <ArrowUpRight className="h-3 w-3" aria-hidden="true" />+
-                  {delta.toFixed(1)} cm
-                </span>
-              );
-            }
-            if (delta < -0.1) {
-              return (
-                <span className="inline-flex items-center gap-0.5 rounded-obs-sm bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-emerald-400">
-                  <ArrowDownRight className="h-3 w-3" aria-hidden="true" />
-                  {delta.toFixed(1)} cm
-                </span>
-              );
-            }
-            return (
-              <span className="inline-flex items-center gap-0.5 rounded-obs-sm bg-obs-elevated px-2 py-0.5 font-mono text-[11px] text-obs-secondary">
-                <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                ỔN ĐỊNH
-              </span>
-            );
-          })();
-
           return (
             <div
               key={horizon}
-              className={`rounded-obs-lg border bg-obs-surface p-6 ${cardTone}`}
+              className={`rounded-obs-lg border bg-obs-surface p-4 ${cardTone}`}
             >
               <div className="flex items-center justify-between">
-                <span className="obs-label">Dự báo +{formatHorizon(horizon)}</span>
+                <span className="obs-label">+{formatHorizon(horizon)}</span>
                 <Sparkles className="h-3.5 w-3.5 text-obs-accent" aria-hidden="true" />
               </div>
-              <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2">
-                <span className="font-display flex items-baseline gap-1.5 text-2xl text-obs-primary">
+              <div className="mt-2 flex items-baseline justify-between gap-1.5">
+                <span className="font-display flex items-baseline gap-1 text-xl text-obs-primary">
                   <span>{item.level_cm.toFixed(1)}</span>
                   <span className="font-mono text-xs font-normal text-obs-secondary">
                     cm
                   </span>
                 </span>
-                {deltaBadge}
+                {delta !== null && (
+                  <span
+                    className={`inline-flex items-center gap-0.5 rounded-obs-sm px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums ${
+                      delta > 0.1
+                        ? isDanger
+                          ? "bg-red-500/15 text-red-400"
+                          : isWarn
+                            ? "bg-amber-500/15 text-amber-400"
+                            : "bg-obs-accent-subtle text-obs-accent"
+                        : delta < -0.1
+                          ? "bg-emerald-500/15 text-emerald-400"
+                          : "bg-obs-elevated text-obs-secondary"
+                    }`}
+                  >
+                    {delta > 0.1 ? (
+                      <>
+                        <ArrowUpRight className="h-2.5 w-2.5" aria-hidden="true" />+
+                        {delta.toFixed(1)}
+                      </>
+                    ) : delta < -0.1 ? (
+                      <>
+                        <ArrowDownRight className="h-2.5 w-2.5" aria-hidden="true" />
+                        {delta.toFixed(1)}
+                      </>
+                    ) : (
+                      <>
+                        <ArrowRight className="h-2.5 w-2.5" aria-hidden="true" />
+                        0.0
+                      </>
+                    )}
+                  </span>
+                )}
               </div>
-              <div className="mt-2 text-xs text-obs-secondary">
+              <div className="mt-1 text-[11px] text-obs-secondary">
                 {isDanger
-                  ? "Dự báo vượt mức tràn"
+                  ? "Vượt mức tràn"
                   : isWarn
-                    ? "Dự báo vượt cảnh báo"
+                    ? "Vượt cảnh báo"
                     : "Trong ngưỡng an toàn"}
               </div>
             </div>
           );
         })
       ) : (
-        <div className="flex items-center justify-center rounded-obs-lg border border-dashed border-obs-border bg-obs-surface p-6 text-center text-xs leading-relaxed text-obs-secondary sm:col-span-2 lg:col-span-3">
-          <span className="max-w-md">
-            Đang chờ đủ chuỗi mẫu hợp lệ để mô hình AI bắt đầu dự báo các mốc thời gian.
-          </span>
+        <div className="rounded-obs-lg border border-obs-border bg-obs-surface p-4">
+          <div className="flex items-center justify-between">
+            <span className="obs-label">Dự báo AI</span>
+            <Sparkles className="h-3.5 w-3.5 text-obs-accent" aria-hidden="true" />
+          </div>
+          <div className="font-display mt-2 text-base font-semibold text-obs-secondary">
+            {inferenceStatus === "warming_up"
+              ? "Đang gom mẫu..."
+              : modelReady
+                ? "Chờ chuỗi mẫu"
+                : "Chưa nạp model"}
+          </div>
+          <div className="mt-1 text-[11px] text-obs-secondary">
+            {modelReady
+              ? "Tự dự báo khi đủ 4 mẫu hợp lệ"
+              : "Kiểm tra mục Thông số kỹ thuật"}
+          </div>
         </div>
       )}
     </section>

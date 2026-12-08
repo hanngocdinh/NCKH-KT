@@ -24,7 +24,7 @@ import type {
   TelemetryItem,
 } from "./types";
 
-export type StreamState = "connecting" | "connected" | "error";
+export type StreamState = "idle" | "connecting" | "connected" | "error";
 
 function getAuthKeyParts(auth: StoredAuth | null): [string, string] {
   return [auth?.mode ?? "none", auth?.key ?? ""];
@@ -108,6 +108,7 @@ export function useUpdateStationConfig(
     mutationFn: (payload: StationConfigUpdate) =>
       updateStationConfig(deviceId, payload, auth),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["stations"] });
       void queryClient.invalidateQueries({ queryKey: ["station-config", deviceId] });
       void queryClient.invalidateQueries({ queryKey: ["snapshot", deviceId] });
     },
@@ -146,32 +147,26 @@ export function useTelemetryStream(
   enabled: boolean,
 ): { streamState: StreamState; lastEventAt: number | null } {
   const queryClient = useQueryClient();
-  const [streamState, setStreamState] = useState<StreamState>("connecting");
+  const [streamState, setStreamState] = useState<StreamState>("idle");
   const [lastEventAt, setLastEventAt] = useState<number | null>(null);
 
   useEffect(() => {
     if (!enabled || !deviceId) {
-      setStreamState("connecting");
+      setStreamState("idle");
       return;
     }
 
-    const url = `/api/v2/stream/sse?device_id=${encodeURIComponent(deviceId)}`;
-    const source = new EventSource(url);
-    setStreamState("connecting");
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let pingTimer: number | null = null;
 
-    const onConnected = () => {
-      setStreamState("connected");
-    };
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const url = `${protocol}//${window.location.host}/api/v2/stream/ws?device_id=${encodeURIComponent(deviceId)}`;
 
-    const onTelemetry = (message: MessageEvent<string>) => {
+    const handleTelemetryEvent = (event: TelemetryItem) => {
       setStreamState("connected");
       setLastEventAt(Date.now());
-      let event: TelemetryItem;
-      try {
-        event = JSON.parse(message.data) as TelemetryItem;
-      } catch {
-        return;
-      }
 
       if (event.resync_required) {
         void queryClient.invalidateQueries({ queryKey: ["snapshot", deviceId] });
@@ -215,8 +210,11 @@ export function useTelemetryStream(
           if (!prev) return prev;
           const existingIdx = prev.items.findIndex(
             (row) =>
-              (event.telemetry_id && (row.telemetry_id === event.telemetry_id || row.id === event.telemetry_id)) ||
-              (row.timestamp === event.timestamp && row.sequence_no === event.sequence_no),
+              (event.telemetry_id &&
+                (row.telemetry_id === event.telemetry_id ||
+                  row.id === event.telemetry_id)) ||
+              (row.timestamp === event.timestamp &&
+                row.sequence_no === event.sequence_no),
           );
           if (existingIdx >= 0) {
             const copy = [...prev.items];
@@ -231,18 +229,59 @@ export function useTelemetryStream(
       );
     };
 
-    const onError = () => {
-      setStreamState("error");
+    const connect = () => {
+      if (disposed) return;
+      setStreamState("connecting");
+      socket = new WebSocket(url);
+
+      socket.onopen = () => {
+        if (disposed) return;
+        setStreamState("connected");
+        pingTimer = window.setInterval(() => {
+          if (socket?.readyState === WebSocket.OPEN) {
+            socket.send("ping");
+          }
+        }, 25_000);
+      };
+
+      socket.onmessage = (message: MessageEvent<string>) => {
+        if (disposed || message.data === "pong") return;
+        try {
+          const parsed = JSON.parse(message.data) as TelemetryItem;
+          if (parsed.type === "connected") {
+            setStreamState("connected");
+            return;
+          }
+          if (parsed.type === "telemetry") {
+            handleTelemetryEvent(parsed);
+          }
+        } catch {
+          // Ignore malformed non-JSON frames.
+        }
+      };
+
+      socket.onerror = () => {
+        if (!disposed) setStreamState("error");
+      };
+
+      socket.onclose = () => {
+        if (pingTimer !== null) {
+          window.clearInterval(pingTimer);
+          pingTimer = null;
+        }
+        if (disposed) return;
+        setStreamState("error");
+        reconnectTimer = window.setTimeout(connect, 2_000);
+      };
     };
 
-    source.addEventListener("connected", onConnected);
-    source.addEventListener("telemetry", onTelemetry);
-    source.onerror = onError;
+    connect();
 
     return () => {
-      source.removeEventListener("connected", onConnected);
-      source.removeEventListener("telemetry", onTelemetry);
-      source.close();
+      disposed = true;
+      if (pingTimer !== null) window.clearInterval(pingTimer);
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      socket?.close();
     };
   }, [deviceId, historyLimit, auth?.mode, auth?.key, enabled, queryClient]);
 

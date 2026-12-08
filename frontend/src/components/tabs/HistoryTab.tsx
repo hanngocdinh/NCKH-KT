@@ -19,7 +19,7 @@ interface HistoryTabProps {
 
 type StatusFilter = "all" | "0" | "1" | "2";
 
-const PAGE_SIZE = 15;
+const PAGE_SIZE = 12;
 
 export function HistoryTab({
   deviceId,
@@ -73,10 +73,10 @@ export function HistoryTab({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div
-          className="flex flex-wrap items-center gap-2"
+          className="flex flex-wrap items-center gap-1.5"
           role="group"
           aria-label="Lọc theo trạng thái"
         >
@@ -95,7 +95,7 @@ export function HistoryTab({
                 setStatusFilter(item.key);
                 setPage(1);
               }}
-              className={`h-9 rounded-obs-md border px-3.5 text-xs font-medium transition-colors ${
+              className={`h-7 rounded-obs-sm border px-2.5 text-xs font-medium transition-colors ${
                 statusFilter === item.key
                   ? "border-obs-accent bg-obs-accent-subtle font-semibold text-obs-accent"
                   : "border-obs-border bg-obs-elevated text-obs-secondary hover:text-obs-primary"
@@ -110,33 +110,33 @@ export function HistoryTab({
           type="button"
           onClick={handleExport}
           disabled={exporting}
-          className="inline-flex h-9 items-center gap-1.5 rounded-obs-md border border-obs-border bg-obs-elevated px-3.5 font-mono text-xs font-medium text-obs-primary transition-colors hover:border-obs-accent hover:text-obs-accent disabled:opacity-50"
+          className="inline-flex h-7 items-center gap-1.5 rounded-obs-sm border border-obs-border bg-obs-elevated px-2.5 font-mono text-[11px] font-medium text-obs-primary transition-colors hover:border-obs-accent hover:text-obs-accent disabled:opacity-50"
         >
-          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+          <Download className="h-3 w-3" aria-hidden="true" />
           {exporting ? "ĐANG XUẤT..." : "XUẤT CSV"}
         </button>
       </div>
 
       {exportError && (
-        <p className="rounded-obs-md border border-red-400/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+        <p className="rounded-obs-sm border border-red-400/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-400">
           {exportError}
         </p>
       )}
 
       <div className="overflow-x-auto rounded-obs-md border border-obs-border">
-        <table className="min-w-full divide-y divide-obs-border text-left text-sm">
+        <table className="min-w-full divide-y divide-obs-border text-left text-xs">
           <thead className="bg-obs-bg">
             <tr>
-              <th className="obs-label px-4 py-3 font-medium">Thời gian</th>
-              <th className="obs-label px-4 py-3 font-medium">Mực nước</th>
-              <th className="obs-label px-4 py-3 font-medium">Lượng mưa</th>
+              <th className="obs-label px-3 py-2.5 font-medium">Thời gian</th>
+              <th className="obs-label px-3 py-2.5 font-medium">Mực nước</th>
+              <th className="obs-label px-3 py-2.5 font-medium">Lượng mưa</th>
               {horizons.map((h) => (
-                <th key={h} className="obs-label px-4 py-3 font-medium">
-                  Dự báo +{formatHorizon(h)}
+                <th key={h} className="obs-label px-3 py-2.5 font-medium">
+                  +{formatHorizon(h)}
                 </th>
               ))}
-              <th className="obs-label px-4 py-3 font-medium">Chất lượng</th>
-              <th className="obs-label px-4 py-3 font-medium">Trạng thái</th>
+              <th className="obs-label px-3 py-2.5 font-medium">Chất lượng</th>
+              <th className="obs-label px-3 py-2.5 font-medium">Trạng thái</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-obs-border bg-obs-surface">
@@ -144,9 +144,9 @@ export function HistoryTab({
               <tr>
                 <td
                   colSpan={5 + horizons.length}
-                  className="px-4 py-10 text-center text-xs text-obs-secondary"
+                  className="px-3 py-6 text-center text-xs text-obs-secondary"
                 >
-                  Không có bản ghi phù hợp.
+                  Chưa có bản ghi nào.
                 </td>
               </tr>
             ) : (
@@ -159,26 +159,26 @@ export function HistoryTab({
                     key={`${row.telemetry_id ?? row.id ?? row.timestamp}-${idx}`}
                     className="transition-colors hover:bg-obs-elevated/60"
                   >
-                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs tabular-nums text-obs-secondary">
+                    <td className="whitespace-nowrap px-3 py-2 font-mono tabular-nums text-obs-secondary">
                       {formatVnDateTime(row.timestamp)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs font-semibold tabular-nums text-obs-primary">
+                    <td className="whitespace-nowrap px-3 py-2 font-mono font-semibold tabular-nums text-obs-primary">
                       {Number(row.water_level_cm).toFixed(1)} cm
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs tabular-nums text-obs-secondary">
+                    <td className="whitespace-nowrap px-3 py-2 font-mono tabular-nums text-obs-secondary">
                       {Number(row.rain_rate_mmh).toFixed(1)} mm/h
                     </td>
                     {horizons.map((h) => (
                       <td
                         key={h}
-                        className="whitespace-nowrap px-4 py-2.5 font-mono text-xs tabular-nums text-obs-primary"
+                        className="whitespace-nowrap px-3 py-2 font-mono tabular-nums text-obs-primary"
                       >
                         {selected[h] ? `${selected[h].level_cm.toFixed(1)} cm` : "—"}
                       </td>
                     ))}
-                    <td className="whitespace-nowrap px-4 py-2.5 text-xs">
+                    <td className="whitespace-nowrap px-3 py-2">
                       <span
-                        className={`rounded-obs-sm px-2 py-0.5 font-mono text-[11px] font-medium ${
+                        className={`rounded-obs-sm px-1.5 py-0.5 font-mono text-[10px] font-medium ${
                           row.quality_status === "valid"
                             ? "bg-obs-elevated text-obs-primary"
                             : "bg-amber-500/15 text-amber-400"
@@ -187,9 +187,9 @@ export function HistoryTab({
                         {row.quality_status}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-xs">
+                    <td className="whitespace-nowrap px-3 py-2">
                       <span
-                        className={`inline-flex rounded-obs-sm px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase ${alertBadge(row.alert_level)}`}
+                        className={`inline-flex rounded-obs-sm px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${alertBadge(row.alert_level)}`}
                       >
                         {row.alert_label ??
                           (row.alert_level != null && row.alert_level in ALERT_LABELS
@@ -208,26 +208,26 @@ export function HistoryTab({
       {totalPages > 1 && (
         <div className="flex items-center justify-between text-xs text-obs-secondary">
           <span className="font-mono tabular-nums">
-            Trang {safePage} / {totalPages} ({filtered.length} bản ghi)
+            Trang {safePage}/{totalPages} ({filtered.length})
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               aria-label="Trang trước"
               disabled={safePage <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="flex h-9 w-9 items-center justify-center rounded-obs-md border border-obs-border bg-obs-elevated text-obs-primary hover:border-obs-accent disabled:opacity-40"
+              className="flex h-7 w-7 items-center justify-center rounded-obs-sm border border-obs-border bg-obs-elevated text-obs-primary hover:border-obs-accent disabled:opacity-40"
             >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
             <button
               type="button"
               aria-label="Trang sau"
               disabled={safePage >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="flex h-9 w-9 items-center justify-center rounded-obs-md border border-obs-border bg-obs-elevated text-obs-primary hover:border-obs-accent disabled:opacity-40"
+              className="flex h-7 w-7 items-center justify-center rounded-obs-sm border border-obs-border bg-obs-elevated text-obs-primary hover:border-obs-accent disabled:opacity-40"
             >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
