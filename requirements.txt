@@ -1,12 +1,34 @@
-streamlit>=1.60.0
-pandas==2.2.3
-requests>=2.31.0
-plotly>=5.18.0
-numpy==2.2.6
-scikit-learn==1.8.0
-joblib==1.5.3
+# ============================================================================
+# Mini Flood AI — Python Runtime & Tooling Dependencies (Python >= 3.11)
+# ============================================================================
+# Ghi chú đa nền tảng:
+# - Frontend Web UI (React + Vite + ECharts): xem frontend/package.json (`just install-ui`)
+# - Firmware IoT ESP32 (C++ / Arduino): xem EPS32_PROJECT/platformio.ini (PlatformIO `pio`)
+
+# --- 1. Backend API, Realtime Stream (WebSocket / SSE) & LAN Discovery ---
 fastapi>=0.115.0
 uvicorn>=0.30.0
+websockets>=12.0
+pydantic>=2.7.0
 python-dotenv>=1.0.0
 zeroconf>=0.136.0
+requests>=2.31.0
 eval-type-backport>=0.2.0
+
+# --- 2. AI / ML Model Inference (pin phiên bản giải tuần tự model) ---
+numpy==2.2.6
+pandas==2.2.3
+scikit-learn==1.8.0
+joblib==1.5.3
+
+# --- 3. Task Runner rút ngắn lệnh chạy đa nền tảng (`just`) ---
+rust-just>=1.36.0
+
+# --- 4. Legacy Dashboard (app_mini_flood_dashboard.py) ---
+streamlit>=1.60.0
+plotly>=5.18.0
+
+# --- 5. Tiện ích đồng bộ báo cáo Google Docs (push_to_google_docs.py) ---
+google-api-python-client>=2.100.0
+google-auth>=2.23.0
+google-auth-oauthlib>=1.1.0

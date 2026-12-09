@@ -21,9 +21,24 @@ IoT / HTTP → BE kiểm tra dữ liệu → tạo 4 feature → model đã trai
 
 Bundle hiện tại có ba Random Forest dự báo **15/30/60 giây**, train từ dữ liệu synthetic. Cần mode demo để nạp; không đổi nhãn thành model đã nghiệm thu thực tế. Model thiếu/hỏng/sai schema/hash trả forecast null; không fallback.
 
-## Chạy
+## Chạy nhanh với `just` (Khuyên dùng)
 
-Dùng Python >=3.11. Phiên bản thư viện giải tuần tự model được pin trong requirements.txt.
+Dự án kết hợp **Python FastAPI**, **React Frontend** và **ESP32 PlatformIO**. File [justfile](justfile) rút gọn toàn bộ chỉ còn **6 lệnh chính** (binary `just` được cài sẵn qua gói `rust-just` trong [requirements.txt](requirements.txt)):
+
+```bash
+python -m pip install -r requirements.txt
+
+just setup       # 1. Cài toàn bộ thư viện Python + React UI (chạy 1 lần đầu)
+just run         # 2. Build UI + chạy cả Backend & Web tại http://localhost:8000
+just dev         # 3. Chạy nhanh server (không build lại UI, tự reload code Python)
+just test        # 4. Chạy toàn bộ test Backend + Frontend
+just sim         # 5. Bắn dữ liệu IoT giả lập để thử cảnh báo
+just esp [PORT]  # 6. Build firmware ESP32 (thêm cổng như `just esp COM6` để nạp luôn)
+```
+
+## Chạy thủ công (không qua `just`)
+
+Dùng Python >=3.11. Phiên bản thư viện giải tuần tự model được pin trong `requirements.txt`.
 
 ```powershell
 python -m pip install -r requirements.txt
