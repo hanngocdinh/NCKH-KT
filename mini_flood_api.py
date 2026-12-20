@@ -21,7 +21,16 @@ from fastapi.responses import FileResponse, StreamingResponse
 
 from mini_flood import MiniFloodService, MiniFloodSettings
 from mini_flood.mdns_advertiser import MdnsAdvertiser
-from mini_flood.schemas import ExperimentStart, StationConfigUpdate, TelemetryPayload, TelemetryResponse
+from mini_flood.notifications import check_telegram_connection
+from mini_flood.schemas import (
+    ExperimentStart,
+    NotificationSettingsUpdate,
+    StationConfigUpdate,
+    StationLocationUpdate,
+    TelegramPingRequest,
+    TelemetryPayload,
+    TelemetryResponse,
+)
 from mini_flood.service import StationNotConfiguredError
 
 
@@ -169,6 +178,37 @@ def create_app(
         authorize_dashboard_read(x_device_key, x_dashboard_key)
         return {"items": service.db.station_last_seen()}
 
+    @api.get("/api/v2/map/stations")
+    def map_stations(
+        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
+    ) -> dict:
+        authorize_dashboard_read(x_device_key, x_dashboard_key)
+        return service.map_stations()
+
+    @api.put("/api/v2/stations/{device_id}/location")
+    def update_station_location(
+        device_id: str,
+        request: StationLocationUpdate,
+        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
+    ) -> dict:
+        authorize_dashboard_write(x_device_key, x_dashboard_key)
+        return service.db.update_station_location(
+            device_id,
+            display_name=request.display_name,
+            location_desc=request.location_desc,
+            latitude=request.latitude,
+            longitude=request.longitude,
+            source_type=request.source_type,
+            default_thresholds={
+                "overflow_level_cm": resolved.default_overflow_level_cm,
+                "warning_margin_cm": resolved.default_warning_margin_cm,
+                "hysteresis_cm": resolved.default_hysteresis_cm,
+                "recovery_hold_seconds": resolved.default_recovery_hold_seconds,
+            },
+        )
+
     @api.get("/api/v2/stations/{device_id}/snapshot")
     def snapshot(
         device_id: str,
@@ -226,6 +266,38 @@ def create_app(
             state.update(recovery_started_at=None, recovery_from_level=None)
             service.db.set_state(f"alert_state:{device_id}", state)
         return item
+
+    @api.get("/api/v2/notifications/config")
+    def get_notification_config(
+        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
+    ) -> dict:
+        authorize_dashboard_read(x_device_key, x_dashboard_key)
+        return service.db.get_public_notification_settings()
+
+    @api.put("/api/v2/notifications/config")
+    def update_notification_config(
+        request: NotificationSettingsUpdate,
+        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
+    ) -> dict:
+        authorize_dashboard_write(x_device_key, x_dashboard_key)
+        return service.db.update_notification_settings(**request.model_dump())
+
+    @api.post("/api/v2/notifications/telegram/ping")
+    def ping_telegram(
+        request: TelegramPingRequest | None = None,
+        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
+    ) -> dict:
+        authorize_dashboard_write(x_device_key, x_dashboard_key)
+        effective = service.db.get_effective_telegram_config()
+        token = (request.bot_token if request and request.bot_token else effective["bot_token"]) or ""
+        chat_id = (request.chat_id if request and request.chat_id else effective["chat_id"]) or ""
+        ok, detail = check_telegram_connection(token=token, chat_id=chat_id)
+        if not ok:
+            raise HTTPException(status_code=400, detail=detail)
+        return {"ok": True, "detail": detail}
 
     @api.post("/api/v2/notifications/test")
     def notification_test(

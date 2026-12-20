@@ -1,0 +1,1244 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import {
+  AlertOctagon,
+  AlertTriangle,
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  CloudRain,
+  FlaskConical,
+  Layers,
+  Loader2,
+  LocateFixed,
+  MapPin,
+  Radio,
+  Search,
+  Sparkles,
+  Waves,
+  X,
+} from "lucide-react";
+import type { MapStationItem, TelemetryItem } from "../../api/types";
+import { selectModelForecasts, type ValidatedForecast } from "../../lib/forecast";
+import { geocodePlaces } from "../../lib/geocoding";
+import { getOperatorStatus, type OperatorState } from "../../lib/operatorStatus";
+import { useNowMs } from "../../lib/useNowMs";
+
+type MapMetricMode = "water" | "rain" | "forecast";
+type BaseLayerKey = "street" | "satellite";
+
+interface UserGpsLocation {
+  lat: number;
+  lng: number;
+  accuracyMeters: number;
+}
+
+interface SearchPlaceItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  lat: number;
+  lng: number;
+  kind: "station" | "place" | "coords";
+  stationId?: string;
+}
+
+interface ResolvedMapStation {
+  device_id: string;
+  display_name: string;
+  location_desc: string;
+  latitude: number | null;
+  longitude: number | null;
+  source_type: "real" | "simulated";
+  isClientDemo: boolean;
+  warning_level_cm: number;
+  overflow_level_cm: number;
+  last_seen_at: string | null;
+  latest: TelemetryItem | null;
+  measurement: TelemetryItem | null;
+  forecasts: Record<number, ValidatedForecast>;
+  operatorState: OperatorState;
+  statusLabel: string;
+}
+
+interface FloodMapViewProps {
+  stations: MapStationItem[];
+  activeDeviceId: string;
+  liveMaxAgeSeconds: number;
+  runtimeMode: "real" | "demo";
+  onSelectStation: (deviceId: string) => void;
+  onOpenStationDetail: (deviceId: string) => void;
+}
+
+const DEFAULT_MAP_CENTER: [number, number] = [10.7769, 106.7009];
+const DEFAULT_MAP_ZOOM = 14;
+const STATION_RADIUS_METERS = 350;
+
+const TILE_CONFIGS: Record<
+  BaseLayerKey,
+  { url: string; attribution: string; maxZoom: number }
+> = {
+  street: {
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+    attribution: "&copy; Esri, HERE, Garmin, OpenStreetMap contributors",
+    maxZoom: 19,
+  },
+  satellite: {
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    attribution: "&copy; Esri, Maxar, Earthstar Geographics",
+    maxZoom: 19,
+  },
+};
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function haversineDistanceKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const r = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * r * Math.asin(Math.sqrt(a));
+}
+
+function formatDistance(km: number): string {
+  if (km < 1) return `${Math.max(10, Math.round(km * 1000))} m`;
+  return `${km.toFixed(1)} km`;
+}
+
+function isPacketStale(
+  item: TelemetryItem | null | undefined,
+  liveMaxAgeSeconds: number,
+  nowMs: number,
+): boolean {
+  if (!item) return false;
+  if (item.stale) return true;
+  const ts = Date.parse(item.timestamp);
+  if (Number.isNaN(ts)) return false;
+  return nowMs - ts > liveMaxAgeSeconds * 1000;
+}
+
+function buildClientDemoStations(
+  anchorLat: number,
+  anchorLng: number,
+  nowIso: string,
+): ResolvedMapStation[] {
+  return [
+    {
+      device_id: "sim-station-bac",
+      display_name: "Trạm Kênh Nhánh Bắc",
+      location_desc: "Điểm tham chiếu phía Bắc (mô phỏng)",
+      latitude: Number((anchorLat + 0.0052).toFixed(6)),
+      longitude: Number((anchorLng + 0.0046).toFixed(6)),
+      source_type: "simulated",
+      isClientDemo: true,
+      warning_level_cm: 30,
+      overflow_level_cm: 40,
+      last_seen_at: nowIso,
+      latest: {
+        device_id: "sim-station-bac",
+        timestamp: nowIso,
+        server_timestamp: nowIso,
+        water_level_cm: 28.4,
+        rain_rate_mmh: 42.0,
+        quality_status: "valid",
+        alert_level: 1,
+        alert_source: "model",
+        water_valid: true,
+        rain_valid: true,
+        stale: false,
+      },
+      measurement: {
+        device_id: "sim-station-bac",
+        timestamp: nowIso,
+        water_level_cm: 28.4,
+        rain_rate_mmh: 42.0,
+        quality_status: "valid",
+      },
+      forecasts: {
+        15: { horizon_seconds: 15, level_cm: 29.4, status: "ready" },
+        30: { horizon_seconds: 30, level_cm: 31.2, status: "ready" },
+        60: { horizon_seconds: 60, level_cm: 33.6, status: "ready" },
+      },
+      operatorState: "warning",
+      statusLabel: "Cảnh báo",
+    },
+    {
+      device_id: "sim-station-nam",
+      display_name: "Trạm Cống Thoát Nam",
+      location_desc: "Điểm tham chiếu phía Nam (mô phỏng)",
+      latitude: Number((anchorLat - 0.0045).toFixed(6)),
+      longitude: Number((anchorLng - 0.0054).toFixed(6)),
+      source_type: "simulated",
+      isClientDemo: true,
+      warning_level_cm: 30,
+      overflow_level_cm: 40,
+      last_seen_at: nowIso,
+      latest: {
+        device_id: "sim-station-nam",
+        timestamp: nowIso,
+        server_timestamp: nowIso,
+        water_level_cm: 14.2,
+        rain_rate_mmh: 6.5,
+        quality_status: "valid",
+        alert_level: 0,
+        alert_source: "model",
+        water_valid: true,
+        rain_valid: true,
+        stale: false,
+      },
+      measurement: {
+        device_id: "sim-station-nam",
+        timestamp: nowIso,
+        water_level_cm: 14.2,
+        rain_rate_mmh: 6.5,
+        quality_status: "valid",
+      },
+      forecasts: {
+        15: { horizon_seconds: 15, level_cm: 14.5, status: "ready" },
+        30: { horizon_seconds: 30, level_cm: 14.8, status: "ready" },
+        60: { horizon_seconds: 60, level_cm: 15.1, status: "ready" },
+      },
+      operatorState: "normal",
+      statusLabel: "Trong ngưỡng",
+    },
+  ];
+}
+
+function getPinPalette(state: OperatorState) {
+  if (state === "danger") {
+    return {
+      bg: "#DC2626",
+      text: "#FFFFFF",
+      border: "#991B1B",
+      circleStroke: "#DC2626",
+      circleFill: "#EF4444",
+      shortTag: "NGUY HIỂM",
+    };
+  }
+  if (state === "warning") {
+    return {
+      bg: "#D97706",
+      text: "#FFFFFF",
+      border: "#92400E",
+      circleStroke: "#D97706",
+      circleFill: "#F59E0B",
+      shortTag: "CẢNH BÁO",
+    };
+  }
+  if (state === "normal") {
+    return {
+      bg: "#059669",
+      text: "#FFFFFF",
+      border: "#065F46",
+      circleStroke: "#059669",
+      circleFill: "#10B981",
+      shortTag: "ỔN ĐỊNH",
+    };
+  }
+  return {
+    bg: "#475569",
+    text: "#FFFFFF",
+    border: "#334155",
+    circleStroke: "#64748B",
+    circleFill: "#94A3B8",
+    shortTag: state === "stale" ? "ĐÃ CŨ" : "CHỜ SỐ ĐO",
+  };
+}
+
+function formatPinMetric(
+  station: ResolvedMapStation,
+  mode: MapMetricMode,
+): string {
+  const staleOrMissing =
+    station.operatorState === "waiting" || station.operatorState === "stale";
+
+  if (mode === "rain") {
+    if (staleOrMissing || !station.latest || !station.latest.rain_valid) {
+      return "Mưa: --";
+    }
+    return `${station.latest.rain_rate_mmh.toFixed(1)} mm/h`;
+  }
+
+  if (mode === "forecast") {
+    const horizons = Object.keys(station.forecasts)
+      .map(Number)
+      .sort((a, b) => a - b);
+    const targetH = horizons[horizons.length - 1];
+    if (staleOrMissing || targetH === undefined) {
+      return "Dự báo: --";
+    }
+    return `+${targetH}s: ${station.forecasts[targetH].level_cm.toFixed(1)} cm`;
+  }
+
+  if (!station.measurement) return "Chờ số đo";
+  if (station.operatorState === "stale") {
+    return `${station.measurement.water_level_cm.toFixed(1)} cm (cũ)`;
+  }
+  return `${station.measurement.water_level_cm.toFixed(1)} cm`;
+}
+
+function createStationDivIcon(
+  station: ResolvedMapStation,
+  metricMode: MapMetricMode,
+  isSelected: boolean,
+): L.DivIcon {
+  const palette = getPinPalette(station.operatorState);
+  const metricText = escapeHtml(formatPinMetric(station, metricMode));
+  const titleText = escapeHtml(station.display_name);
+  const simBadge =
+    station.source_type === "simulated"
+      ? `<span style="background:#E7F0FF;color:#0866FF;border:1px solid rgba(8,102,255,0.28);border-radius:4px;padding:0 4px;font-size:9px;font-weight:700;letter-spacing:0.03em">MÔ PHỎNG</span>`
+      : "";
+
+  const selectedOutline = isSelected
+    ? "box-shadow: 0 0 0 2.5px #0866FF, 0 8px 20px rgba(28,43,51,0.22); transform: translate(-50%, -100%) scale(1.04);"
+    : "box-shadow: 0 6px 16px rgba(28,43,51,0.18); transform: translate(-50%, -100%);";
+
+  const html = `
+    <div style="position:relative;width:0;height:0;">
+      <div style="position:absolute;left:0;top:-8px;${selectedOutline}background:#FFFFFF;border:1.5px solid ${palette.border};border-radius:8px;padding:4px 7px;white-space:nowrap;cursor:pointer;transition:transform 120ms ease;">
+        <div style="display:flex;align-items:center;gap:5px;">
+          <span style="background:${palette.bg};color:${palette.text};border-radius:5px;padding:1px 6px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;">${metricText}</span>
+          ${simBadge}
+        </div>
+        <div style="margin-top:2px;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px;font-weight:600;color:#1C2B33;">
+          <span style="max-width:135px;overflow:hidden;text-overflow:ellipsis;">${titleText}</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:9px;color:#606770;">${palette.shortTag}</span>
+        </div>
+        <div style="position:absolute;left:50%;bottom:-6px;margin-left:-5px;width:10px;height:10px;background:#FFFFFF;border-right:1.5px solid ${palette.border};border-bottom:1.5px solid ${palette.border};transform:rotate(45deg);"></div>
+      </div>
+    </div>
+  `;
+
+  return L.divIcon({
+    className: "flood-pin-wrapper",
+    html,
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+  });
+}
+
+function createUserGpsIcon(): L.DivIcon {
+  return L.divIcon({
+    className: "flood-pin-wrapper",
+    html: `
+      <div style="position:relative;width:20px;height:20px;margin-left:-10px;margin-top:-10px;">
+        <span style="position:absolute;inset:0;border-radius:9999px;background:rgba(8,102,255,0.26);"></span>
+        <span style="position:absolute;inset:4px;border-radius:9999px;background:#0866FF;border:2px solid #FFFFFF;box-shadow:0 2px 6px rgba(8,102,255,0.45);"></span>
+      </div>
+    `,
+    iconSize: [20, 20],
+    iconAnchor: [10, 10],
+  });
+}
+
+function createSearchPinIcon(label: string): L.DivIcon {
+  const safeLabel = escapeHtml(label);
+  return L.divIcon({
+    className: "flood-pin-wrapper",
+    html: `
+      <div style="position:relative;width:0;height:0;">
+        <div style="position:absolute;left:0;top:-10px;transform:translate(-50%,-100%);background:#1C2B33;color:#FFFFFF;border:1.5px solid #FFFFFF;border-radius:8px;padding:4px 8px;font-size:11px;font-weight:600;white-space:nowrap;max-width:210px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 18px rgba(28,43,51,0.28);">
+          ${safeLabel}
+        </div>
+        <span style="position:absolute;left:-6px;top:-6px;width:12px;height:12px;border-radius:9999px;background:#1C2B33;border:2.5px solid #FFFFFF;box-shadow:0 2px 8px rgba(28,43,51,0.4);"></span>
+      </div>
+    `,
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+  });
+}
+
+function parseCoordQuery(raw: string): { lat: number; lng: number } | null {
+  const m = raw
+    .trim()
+    .match(/^(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)$/);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return null;
+  }
+  return { lat, lng };
+}
+
+export function FloodMapView({
+  stations,
+  activeDeviceId,
+  liveMaxAgeSeconds,
+  onSelectStation,
+  onOpenStationDetail,
+}: FloodMapViewProps) {
+  const nowMs = useNowMs();
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const gpsLayerRef = useRef<L.LayerGroup | null>(null);
+  const searchLayerRef = useRef<L.LayerGroup | null>(null);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const skipNextGeocodeRef = useRef(false);
+  const initialCenteredRef = useRef(false);
+
+  const [metricMode, setMetricMode] = useState<MapMetricMode>("water");
+  const [baseLayer, setBaseLayer] = useState<BaseLayerKey>("street");
+  const [showDemoStations, setShowDemoStations] = useState(false);
+  const [listCollapsed, setListCollapsed] = useState(false);
+  const [focusedId, setFocusedId] = useState<string>(activeDeviceId);
+
+  const [userGps, setUserGps] = useState<UserGpsLocation | null>(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [mapNotice, setMapNotice] = useState<string | null>(null);
+  const [tileOffline, setTileOffline] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [remotePlaces, setRemotePlaces] = useState<SearchPlaceItem[]>([]);
+  const [searchedPin, setSearchedPin] = useState<{
+    lat: number;
+    lng: number;
+    label: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setFocusedId(activeDeviceId);
+  }, [activeDeviceId]);
+
+  const realStations = useMemo<ResolvedMapStation[]>(() => {
+    return stations.map((item) => {
+      const rawLatest = item.current_inference ?? item.last_received ?? null;
+      const stale = isPacketStale(rawLatest, liveMaxAgeSeconds, nowMs);
+      const latest =
+        rawLatest && stale && !rawLatest.stale
+          ? { ...rawLatest, stale: true }
+          : rawLatest;
+      const op = getOperatorStatus(latest);
+      const { selected } = selectModelForecasts(latest?.inference);
+
+      return {
+        device_id: item.device_id,
+        display_name: item.display_name?.trim() || item.device_id,
+        location_desc: item.location_desc?.trim() || "",
+        latitude:
+          typeof item.latitude === "number" && Number.isFinite(item.latitude)
+            ? item.latitude
+            : null,
+        longitude:
+          typeof item.longitude === "number" && Number.isFinite(item.longitude)
+            ? item.longitude
+            : null,
+        source_type: item.source_type === "simulated" ? "simulated" : "real",
+        isClientDemo: false,
+        warning_level_cm: item.warning_level_cm ?? 30,
+        overflow_level_cm: item.overflow_level_cm ?? 40,
+        last_seen_at: item.last_seen_at,
+        latest,
+        measurement: item.current_measurement ?? null,
+        forecasts: stale ? {} : selected,
+        operatorState: op.state,
+        statusLabel: op.label,
+      };
+    });
+  }, [stations, liveMaxAgeSeconds, nowMs]);
+
+  const demoAnchor = useMemo<[number, number]>(() => {
+    if (userGps) return [userGps.lat, userGps.lng];
+    const firstPinned = realStations.find(
+      (s) => s.latitude !== null && s.longitude !== null,
+    );
+    if (firstPinned && firstPinned.latitude !== null && firstPinned.longitude !== null) {
+      return [firstPinned.latitude, firstPinned.longitude];
+    }
+    return DEFAULT_MAP_CENTER;
+  }, [userGps, realStations]);
+
+  const allStations = useMemo<ResolvedMapStation[]>(() => {
+    if (!showDemoStations) return realStations;
+    return [
+      ...realStations,
+      ...buildClientDemoStations(
+        demoAnchor[0],
+        demoAnchor[1],
+        new Date(nowMs).toISOString(),
+      ),
+    ];
+  }, [realStations, showDemoStations, demoAnchor, nowMs]);
+
+  const summary = useMemo(() => {
+    let normal = 0;
+    let alert = 0;
+    let inactive = 0;
+    for (const st of allStations) {
+      if (st.operatorState === "danger" || st.operatorState === "warning") {
+        alert += 1;
+      } else if (st.operatorState === "normal") {
+        normal += 1;
+      } else {
+        inactive += 1;
+      }
+    }
+    return { total: allStations.length, normal, alert, inactive };
+  }, [allStations]);
+
+  // Initialize Leaflet map once
+  useEffect(() => {
+    const container = mapContainerRef.current;
+    if (!container || mapRef.current) return;
+
+    const map = L.map(container, {
+      center: DEFAULT_MAP_CENTER,
+      zoom: DEFAULT_MAP_ZOOM,
+      zoomControl: false,
+    });
+    L.control.zoom({ position: "bottomright" }).addTo(map);
+
+    markersLayerRef.current = L.layerGroup().addTo(map);
+    gpsLayerRef.current = L.layerGroup().addTo(map);
+    searchLayerRef.current = L.layerGroup().addTo(map);
+    mapRef.current = map;
+
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    resizeObserver.observe(container);
+
+    return () => {
+      resizeObserver.disconnect();
+      map.remove();
+      mapRef.current = null;
+      tileLayerRef.current = null;
+      markersLayerRef.current = null;
+      gpsLayerRef.current = null;
+      searchLayerRef.current = null;
+    };
+  }, []);
+
+  // Switch street / satellite tiles and monitor tile load status
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (tileLayerRef.current) {
+      tileLayerRef.current.remove();
+    }
+    setTileOffline(false);
+
+    const cfg = TILE_CONFIGS[baseLayer];
+    let loadedAny = false;
+    let errorCount = 0;
+
+    const layer = L.tileLayer(cfg.url, {
+      attribution: cfg.attribution,
+      maxZoom: cfg.maxZoom,
+    });
+
+    layer.on("tileload", () => {
+      loadedAny = true;
+      setTileOffline(false);
+    });
+    layer.on("tileerror", () => {
+      errorCount += 1;
+      if (!loadedAny && errorCount >= 3) {
+        setTileOffline(true);
+      }
+    });
+
+    tileLayerRef.current = layer.addTo(map);
+  }, [baseLayer]);
+
+  // Center on first pinned station once loaded
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || initialCenteredRef.current) return;
+    const pinned = realStations.find(
+      (s) => s.latitude !== null && s.longitude !== null,
+    );
+    if (pinned && pinned.latitude !== null && pinned.longitude !== null) {
+      map.setView([pinned.latitude, pinned.longitude], 15);
+      initialCenteredRef.current = true;
+    }
+  }, [realStations]);
+
+  // Render station monitoring radius rings + marker pins
+  useEffect(() => {
+    const group = markersLayerRef.current;
+    if (!group) return;
+    group.clearLayers();
+
+    for (const station of allStations) {
+      if (station.latitude === null || station.longitude === null) continue;
+      const isSelected = focusedId === station.device_id;
+      const palette = getPinPalette(station.operatorState);
+
+      // Monitoring radius circle around each placed device
+      L.circle([station.latitude, station.longitude], {
+        radius: STATION_RADIUS_METERS,
+        color: palette.circleStroke,
+        weight: isSelected ? 2 : 1.5,
+        dashArray: "6 5",
+        fillColor: palette.circleFill,
+        fillOpacity: isSelected ? 0.18 : 0.11,
+        interactive: false,
+      }).addTo(group);
+
+      // Anchor dot at exact station coordinate
+      L.circleMarker([station.latitude, station.longitude], {
+        radius: 5,
+        color: "#FFFFFF",
+        weight: 2,
+        fillColor: palette.bg,
+        fillOpacity: 1,
+        interactive: false,
+      }).addTo(group);
+
+      // Interactive label pin
+      const marker = L.marker([station.latitude, station.longitude], {
+        icon: createStationDivIcon(station, metricMode, isSelected),
+        zIndexOffset: isSelected ? 500 : 0,
+      });
+      marker.on("click", () => {
+        setFocusedId(station.device_id);
+        if (!station.isClientDemo) {
+          onSelectStation(station.device_id);
+          onOpenStationDetail(station.device_id);
+        }
+      });
+      marker.addTo(group);
+    }
+  }, [allStations, metricMode, focusedId, onSelectStation, onOpenStationDetail]);
+
+  // Render user GPS blue dot + accuracy radius
+  useEffect(() => {
+    const group = gpsLayerRef.current;
+    if (!group) return;
+    group.clearLayers();
+    if (!userGps) return;
+
+    L.circle([userGps.lat, userGps.lng], {
+      radius: Math.max(userGps.accuracyMeters, 20),
+      color: "#0866FF",
+      weight: 1.5,
+      fillColor: "#0866FF",
+      fillOpacity: 0.1,
+    }).addTo(group);
+
+    L.marker([userGps.lat, userGps.lng], {
+      icon: createUserGpsIcon(),
+      interactive: false,
+    }).addTo(group);
+  }, [userGps]);
+
+  // Render searched location pin
+  useEffect(() => {
+    const group = searchLayerRef.current;
+    if (!group) return;
+    group.clearLayers();
+    if (!searchedPin) return;
+
+    L.marker([searchedPin.lat, searchedPin.lng], {
+      icon: createSearchPinIcon(searchedPin.label),
+      zIndexOffset: 600,
+      interactive: false,
+    }).addTo(group);
+  }, [searchedPin]);
+
+  // Close search dropdown on outside click
+  useEffect(() => {
+    if (!searchOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        searchBoxRef.current &&
+        !searchBoxRef.current.contains(e.target as Node)
+      ) {
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [searchOpen]);
+
+  // Local matches (coordinates + stations)
+  const localMatches = useMemo<SearchPlaceItem[]>(() => {
+    const q = searchQuery.trim();
+    if (!q) return [];
+    const items: SearchPlaceItem[] = [];
+
+    const coords = parseCoordQuery(q);
+    if (coords) {
+      items.push({
+        id: `coords:${coords.lat},${coords.lng}`,
+        title: `Đi tới toạ độ ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`,
+        subtitle: "Toạ độ địa lý (Vĩ độ, Kinh độ)",
+        lat: coords.lat,
+        lng: coords.lng,
+        kind: "coords",
+      });
+    }
+
+    const qLower = q.toLowerCase();
+    for (const st of allStations) {
+      if (st.latitude === null || st.longitude === null) continue;
+      if (
+        st.display_name.toLowerCase().includes(qLower) ||
+        st.location_desc.toLowerCase().includes(qLower) ||
+        st.device_id.toLowerCase().includes(qLower)
+      ) {
+        items.push({
+          id: `station:${st.device_id}`,
+          title: st.display_name,
+          subtitle: st.location_desc || `Trạm quan trắc · ${st.statusLabel}`,
+          lat: st.latitude,
+          lng: st.longitude,
+          kind: "station",
+          stationId: st.device_id,
+        });
+      }
+    }
+    return items;
+  }, [searchQuery, allStations]);
+
+  const runPlaceGeocode = async (rawQuery: string) => {
+    const q = rawQuery.trim();
+    if (q.length < 2 || parseCoordQuery(q)) {
+      setRemotePlaces([]);
+      setSearchLoading(false);
+      setSearchError(null);
+      return;
+    }
+
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
+    setSearchLoading(true);
+    setSearchError(null);
+
+    try {
+      const places = await geocodePlaces(q, controller.signal);
+      setRemotePlaces(
+        places.map((p) => ({
+          ...p,
+          kind: "place" as const,
+        })),
+      );
+    } catch (err) {
+      if ((err as Error).name === "AbortError") return;
+      setRemotePlaces([]);
+      setSearchError(
+        "Không tìm được trực tuyến. Bạn có thể nhập tên trạm hoặc toạ độ (vd: 10.7769, 106.7009).",
+      );
+    } finally {
+      if (!controller.signal.aborted) {
+        setSearchLoading(false);
+      }
+    }
+  };
+
+  // Debounced geocoding as user types
+  useEffect(() => {
+    if (skipNextGeocodeRef.current) {
+      skipNextGeocodeRef.current = false;
+      return;
+    }
+    const q = searchQuery.trim();
+    if (q.length < 2 || parseCoordQuery(q)) {
+      searchAbortRef.current?.abort();
+      setRemotePlaces([]);
+      setSearchLoading(false);
+      setSearchError(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void runPlaceGeocode(q);
+    }, 380);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery]);
+
+  const combinedResults = useMemo(
+    () => [...localMatches, ...remotePlaces],
+    [localMatches, remotePlaces],
+  );
+
+  const handleSelectSearchPlace = (item: SearchPlaceItem) => {
+    skipNextGeocodeRef.current = true;
+    searchAbortRef.current?.abort();
+    setSearchOpen(false);
+    setSearchQuery(item.title);
+    initialCenteredRef.current = true;
+
+    if (item.kind === "station" && item.stationId) {
+      setSearchedPin(null);
+      const st = allStations.find((s) => s.device_id === item.stationId);
+      if (st) {
+        handleFocusStation(st);
+        return;
+      }
+    }
+
+    setSearchedPin({ lat: item.lat, lng: item.lng, label: item.title });
+    mapRef.current?.flyTo([item.lat, item.lng], 15, { duration: 0.85 });
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (combinedResults.length > 0) {
+      handleSelectSearchPlace(combinedResults[0]);
+      return;
+    }
+    setSearchOpen(true);
+    void runPlaceGeocode(searchQuery);
+  };
+
+  const requestUserGps = () => {
+    if (!("geolocation" in navigator)) {
+      setMapNotice("Trình duyệt hiện tại không hỗ trợ định vị GPS.");
+      return;
+    }
+    setGpsLoading(true);
+    setMapNotice(null);
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsLoading(false);
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        const accuracyMeters = Math.round(pos.coords.accuracy || 25);
+        setUserGps({ lat, lng, accuracyMeters });
+        initialCenteredRef.current = true;
+        mapRef.current?.flyTo([lat, lng], 16, { duration: 0.85 });
+      },
+      (err) => {
+        setGpsLoading(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setMapNotice(
+            "Trình duyệt đã từ chối quyền định vị GPS hoặc kết nối chưa dùng HTTPS.",
+          );
+        } else {
+          setMapNotice(
+            "Không lấy được tín hiệu GPS lúc này. Vui lòng thử lại sau.",
+          );
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 10_000 },
+    );
+  };
+
+  const handleFocusStation = (station: ResolvedMapStation) => {
+    setFocusedId(station.device_id);
+    if (!station.isClientDemo) {
+      onSelectStation(station.device_id);
+    }
+    if (station.latitude !== null && station.longitude !== null) {
+      mapRef.current?.flyTo([station.latitude, station.longitude], 16, {
+        duration: 0.7,
+      });
+    }
+  };
+
+  return (
+    <div className="relative h-[calc(100dvh-57px)] w-full overflow-hidden bg-obs-bg">
+      {/* Leaflet Canvas */}
+      <div
+        ref={mapContainerRef}
+        aria-label="Bản đồ giám sát ngập lụt theo trạm IoT"
+        className="h-full w-full"
+      />
+
+      {/* Top-Center (Desktop) / Bottom-Left (Mobile) Location Search Bar + Contextual Notices */}
+      <div className="pointer-events-none absolute right-14 bottom-3 left-3 z-30 flex flex-col items-center gap-2 md:top-3 md:right-[11rem] md:bottom-auto md:left-[19rem]">
+        <div ref={searchBoxRef} className="pointer-events-auto relative w-full max-w-md">
+          <form
+            onSubmit={handleSearchSubmit}
+            className="flex h-10 items-center gap-2 rounded-obs-md border border-obs-border bg-obs-surface/95 px-3 shadow-md backdrop-blur-xs focus-within:border-obs-accent"
+          >
+            <Search className="h-4 w-4 shrink-0 text-obs-secondary" aria-hidden="true" />
+            <input
+              type="text"
+              value={searchQuery}
+              onFocus={() => setSearchOpen(true)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchOpen(true);
+              }}
+              placeholder="Tìm vị trí, đường, quận/huyện hoặc toạ độ..."
+              aria-label="Tìm kiếm vị trí trên bản đồ"
+              className="w-full bg-transparent text-xs text-obs-primary placeholder:text-obs-secondary/80 focus:outline-none"
+            />
+            {searchLoading && (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-obs-accent" aria-hidden="true" />
+            )}
+            {(searchQuery || searchedPin) && (
+              <button
+                type="button"
+                aria-label="Xoá tìm kiếm vị trí"
+                onClick={() => {
+                  setSearchQuery("");
+                  setRemotePlaces([]);
+                  setSearchError(null);
+                  setSearchedPin(null);
+                  setSearchOpen(false);
+                }}
+                className="rounded-obs-sm p-0.5 text-obs-secondary hover:bg-obs-elevated hover:text-obs-primary"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </form>
+
+          {searchOpen && searchQuery.trim().length > 0 && (
+            <div className="absolute top-full right-0 left-0 mt-1.5 max-h-72 overflow-y-auto rounded-obs-md border border-obs-border bg-obs-surface p-1 shadow-xl">
+              {combinedResults.length > 0 ? (
+                <ul role="listbox" aria-label="Kết quả tìm vị trí">
+                  {combinedResults.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectSearchPlace(item)}
+                        className="flex w-full items-start gap-2.5 rounded-obs-sm px-2.5 py-2 text-left transition-colors hover:bg-obs-bg"
+                      >
+                        {item.kind === "station" ? (
+                          <Radio className="mt-0.5 h-3.5 w-3.5 shrink-0 text-obs-accent" aria-hidden="true" />
+                        ) : (
+                          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-obs-secondary" aria-hidden="true" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-semibold text-obs-primary">
+                            {item.title}
+                          </div>
+                          <div className="truncate text-[11px] text-obs-secondary">
+                            {item.subtitle}
+                          </div>
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : searchLoading ? (
+                <div className="px-3 py-2.5 text-xs text-obs-secondary">
+                  Đang tìm địa điểm...
+                </div>
+              ) : searchError ? (
+                <div className="px-3 py-2.5 text-xs text-amber-800">
+                  {searchError}
+                </div>
+              ) : (
+                <div className="px-3 py-2.5 text-xs text-obs-secondary">
+                  Không tìm thấy địa điểm phù hợp.
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {tileOffline && (
+          <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-obs-md border border-amber-200 bg-amber-50/95 px-3 py-1.5 text-xs text-amber-900 shadow-sm backdrop-blur-xs">
+            <span>
+              Không tải được nền bản đồ trực tuyến. Vui lòng kiểm tra kết nối Internet.
+            </span>
+          </div>
+        )}
+
+        {mapNotice && (
+          <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-obs-md border border-obs-border bg-obs-surface/95 px-3 py-1.5 text-xs text-obs-primary shadow-md backdrop-blur-xs">
+            <span>{mapNotice}</span>
+            <button
+              type="button"
+              aria-label="Đóng thông báo bản đồ"
+              onClick={() => setMapNotice(null)}
+              className="text-obs-secondary hover:text-obs-primary"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Top-Left Floating Network Summary & Station List */}
+      <aside
+        aria-label="Tổng quan mạng lưới trạm"
+        className="absolute top-3 left-3 z-20 w-72 max-w-[calc(100vw-5.5rem)] rounded-obs-lg border border-obs-border bg-obs-surface/95 shadow-lg backdrop-blur-xs"
+      >
+        <div className="flex items-center justify-between border-b border-obs-border px-3 py-2">
+          <div className="flex items-center gap-1.5">
+            <Radio className="h-3.5 w-3.5 text-obs-accent" aria-hidden="true" />
+            <span className="text-xs font-bold text-obs-primary">
+              Mạng lưới trạm ({summary.total})
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label={listCollapsed ? "Mở danh sách trạm" : "Thu gọn danh sách trạm"}
+            onClick={() => setListCollapsed((prev) => !prev)}
+            className="rounded-obs-sm p-1 text-obs-secondary hover:bg-obs-elevated hover:text-obs-primary"
+          >
+            {listCollapsed ? (
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 divide-x divide-obs-border border-b border-obs-border text-center text-[11px]">
+          <div className="px-2 py-1.5">
+            <div className="font-mono text-sm font-bold text-emerald-700">
+              {summary.normal}
+            </div>
+            <div className="text-[10px] text-obs-secondary">Ổn định</div>
+          </div>
+          <div className="px-2 py-1.5">
+            <div className="font-mono text-sm font-bold text-amber-700">
+              {summary.alert}
+            </div>
+            <div className="text-[10px] text-obs-secondary">Cảnh báo</div>
+          </div>
+          <div className="px-2 py-1.5">
+            <div className="font-mono text-sm font-bold text-obs-secondary">
+              {summary.inactive}
+            </div>
+            <div className="text-[10px] text-obs-secondary">Chờ / Cũ</div>
+          </div>
+        </div>
+
+        {!listCollapsed && (
+          <>
+            <div className="max-h-56 divide-y divide-obs-border overflow-y-auto">
+              {allStations.map((st) => {
+                const active = focusedId === st.device_id;
+                const distKm =
+                  userGps && st.latitude !== null && st.longitude !== null
+                    ? haversineDistanceKm(
+                        userGps.lat,
+                        userGps.lng,
+                        st.latitude,
+                        st.longitude,
+                      )
+                    : null;
+                const dotColor =
+                  st.operatorState === "danger"
+                    ? "bg-red-500"
+                    : st.operatorState === "warning"
+                      ? "bg-amber-500"
+                      : st.operatorState === "normal"
+                        ? "bg-emerald-500"
+                        : "bg-slate-400";
+
+                return (
+                  <div
+                    key={st.device_id}
+                    className={`flex items-center justify-between gap-1.5 px-3 py-2 text-xs transition-colors ${
+                      active
+                        ? "bg-obs-accent-subtle"
+                        : "hover:bg-obs-elevated/60"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleFocusStation(st)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${dotColor}`}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate font-semibold text-obs-primary">
+                          {st.display_name}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1 pl-3.5 text-[10px] text-obs-secondary">
+                        <span>{st.statusLabel}</span>
+                        {st.latitude === null && <span>· Chưa có toạ độ</span>}
+                        {distKm !== null && (
+                          <span className="font-mono text-obs-primary">
+                            · {formatDistance(distKm)}
+                          </span>
+                        )}
+                        {st.source_type === "simulated" && (
+                          <span className="rounded bg-obs-accent-subtle px-1 font-mono text-[9px] font-semibold text-obs-accent">
+                            Mô phỏng
+                          </span>
+                        )}
+                      </div>
+                    </button>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="font-mono text-xs font-bold tabular-nums text-obs-primary">
+                        {st.measurement
+                          ? `${st.measurement.water_level_cm.toFixed(1)} cm`
+                          : "—"}
+                      </span>
+                      {!st.isClientDemo && (
+                        <button
+                          type="button"
+                          aria-label={`Xem chi tiết trạm ${st.display_name}`}
+                          title="Xem biểu đồ & lịch sử trạm"
+                          onClick={() => onOpenStationDetail(st.device_id)}
+                          className="flex h-6 w-6 items-center justify-center rounded-obs-sm border border-obs-border bg-obs-surface text-obs-secondary transition-colors hover:border-obs-accent hover:text-obs-accent"
+                        >
+                          <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between border-t border-obs-border bg-obs-bg/70 px-3 py-1.5">
+              <span className="flex items-center gap-1 text-[11px] text-obs-secondary">
+                <FlaskConical className="h-3 w-3 text-obs-accent" aria-hidden="true" />
+                Trạm mẫu minh hoạ (2)
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showDemoStations}
+                onClick={() => setShowDemoStations((v) => !v)}
+                className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
+                  showDemoStations
+                    ? "bg-obs-accent text-obs-on-accent"
+                    : "border border-obs-border bg-obs-surface text-obs-secondary hover:text-obs-primary"
+                }`}
+              >
+                {showDemoStations ? "ĐANG BẬT" : "TẮT"}
+              </button>
+            </div>
+          </>
+        )}
+      </aside>
+
+      {/* Right-Side Aligned Floating Controls */}
+      <div className="absolute top-3 right-3 z-20 flex w-40 flex-col gap-2">
+        {/* User GPS Action */}
+        <div className="rounded-obs-md border border-obs-border bg-obs-surface/95 p-1 shadow-md backdrop-blur-xs">
+          <button
+            type="button"
+            onClick={requestUserGps}
+            disabled={gpsLoading}
+            title="Định vị GPS của bạn trên bản đồ địa phương"
+            className="flex h-8 w-full items-center justify-center gap-1.5 rounded-obs-sm px-2.5 text-xs font-semibold text-obs-primary transition-colors hover:bg-obs-elevated disabled:opacity-50"
+          >
+            <LocateFixed
+              className={`h-3.5 w-3.5 shrink-0 text-obs-accent ${gpsLoading ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            <span className="truncate">
+              {gpsLoading ? "Đang định vị..." : "Vị trí của tôi"}
+            </span>
+          </button>
+        </div>
+
+        {/* Metric Switcher Pills */}
+        <div
+          role="group"
+          aria-label="Số liệu hiển thị trên pin bản đồ"
+          className="flex flex-col gap-1 rounded-obs-md border border-obs-border bg-obs-surface/95 p-1 shadow-md backdrop-blur-xs"
+        >
+          {(
+            [
+              { key: "water", label: "Mực nước", Icon: Waves },
+              { key: "rain", label: "Lượng mưa", Icon: CloudRain },
+              { key: "forecast", label: "Dự báo AI", Icon: Sparkles },
+            ] as const
+          ).map(({ key, label, Icon }) => {
+            const active = metricMode === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setMetricMode(key)}
+                className={`flex h-7 w-full items-center gap-2 rounded-obs-sm px-2.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? "bg-obs-accent text-obs-on-accent"
+                    : "text-obs-secondary hover:bg-obs-elevated hover:text-obs-primary"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Basemap Switcher (Street / Satellite) */}
+        <div
+          role="group"
+          aria-label="Lớp nền bản đồ"
+          className="grid grid-cols-2 gap-1 rounded-obs-md border border-obs-border bg-obs-surface/95 p-1 shadow-md backdrop-blur-xs"
+        >
+          {(
+            [
+              { key: "street", label: "Bản đồ" },
+              { key: "satellite", label: "Vệ tinh" },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setBaseLayer(item.key)}
+              className={`inline-flex h-7 items-center justify-center gap-1 whitespace-nowrap rounded-obs-sm px-2 text-[11px] font-semibold transition-colors ${
+                baseLayer === item.key
+                  ? "bg-obs-elevated text-obs-accent"
+                  : "text-obs-secondary hover:text-obs-primary"
+              }`}
+            >
+              {item.key === "street" && (
+                <Layers className="hidden h-3 w-3 shrink-0" aria-hidden="true" />
+              )}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Bottom-Left Compact Legend Bar */}
+      <div className="pointer-events-auto absolute bottom-3 left-3 z-20 hidden items-center gap-3.5 rounded-obs-md border border-obs-border bg-obs-surface/95 px-3 py-1.5 text-[11px] shadow-md backdrop-blur-xs md:flex">
+        <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+          Trong ngưỡng
+        </span>
+        <span className="inline-flex items-center gap-1 font-medium text-amber-700">
+          <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+          Cảnh báo
+        </span>
+        <span className="inline-flex items-center gap-1 font-medium text-red-700">
+          <AlertOctagon className="h-3.5 w-3.5" aria-hidden="true" />
+          Nguy hiểm
+        </span>
+        <span className="inline-flex items-center gap-1 font-medium text-slate-600">
+          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+          Chờ / Đã cũ
+        </span>
+      </div>
+    </div>
+  );
+}

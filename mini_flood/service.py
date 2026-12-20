@@ -206,3 +206,22 @@ class MiniFloodService:
                 "data_source": self.registry.data_source, "model_ready": self.registry.ready,
                 "server_timestamp": now.isoformat(),
                 "dashboard_refresh_seconds": self.settings.notifications.dashboard_refresh_seconds, **snapshot}
+
+    def map_stations(self) -> dict[str, Any]:
+        stations = self.db.list_station_configs_with_last_seen()
+        items: list[dict[str, Any]] = []
+        for station in stations:
+            snap = self.snapshot(station["device_id"])
+            items.append({
+                **station,
+                "last_received": snap.get("last_received"),
+                "current_measurement": snap.get("current_measurement"),
+                "current_inference": snap.get("current_inference"),
+            })
+        return {
+            "server_timestamp": utc_now().isoformat(),
+            "runtime_mode": self.settings.runtime_mode,
+            "model_ready": self.registry.ready,
+            "live_max_age_seconds": self.config.data.live_max_age_seconds,
+            "items": items,
+        }

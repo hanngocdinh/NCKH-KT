@@ -8,6 +8,10 @@ interface QualityBannerProps {
 
 export function QualityBanner({ lastReceived, latest }: QualityBannerProps) {
   const notices: Array<{ tone: "error" | "warn"; text: string }> = [];
+  const qualityDescription: Record<string, string> = {
+    invalid: "bị lỗi cảm biến hoặc thời gian đo",
+    stale: "đến muộn",
+  };
 
   if (
     lastReceived &&
@@ -15,14 +19,14 @@ export function QualityBanner({ lastReceived, latest }: QualityBannerProps) {
   ) {
     notices.push({
       tone: lastReceived.quality_status === "invalid" ? "error" : "warn",
-      text: `Mẫu mới nhất (${lastReceived.quality_status}) không đạt chuẩn nên không thay số đo hiện tại.`,
+      text: `Mẫu vừa nhận ${qualityDescription[lastReceived.quality_status] ?? "không hợp lệ"}; số đo hiện tại chưa được thay thế.`,
     });
   }
 
   if (latest?.stale) {
     notices.push({
       tone: "warn",
-      text: "Dữ liệu hiện tại đã cũ — đang chờ mẫu mới từ thiết bị.",
+      text: "Chưa nhận được mẫu đo mới. Các số đo bên dưới là lần ghi nhận cuối, không phản ánh tình trạng hiện tại.",
     });
   }
 

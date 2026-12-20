@@ -42,15 +42,21 @@ def _fmt_vn_time(value: str) -> str:
         return value
 
 
-def send_telegram(message: str, timeout: float | None = None) -> tuple[bool, str]:
-    token = os.getenv("MINI_FLOOD_TELEGRAM_TOKEN", "").strip()
-    chat_id = os.getenv("MINI_FLOOD_TELEGRAM_CHAT_ID", "").strip()
-    if not token or not chat_id:
-        return False, "Chưa cấu hình MINI_FLOOD_TELEGRAM_TOKEN/CHAT_ID"
+def send_telegram(
+    message: str,
+    timeout: float | None = None,
+    *,
+    token: str | None = None,
+    chat_id: str | None = None,
+) -> tuple[bool, str]:
+    resolved_token = (token if token is not None else os.getenv("MINI_FLOOD_TELEGRAM_TOKEN", "")).strip()
+    resolved_chat_id = (chat_id if chat_id is not None else os.getenv("MINI_FLOOD_TELEGRAM_CHAT_ID", "")).strip()
+    if not resolved_token or not resolved_chat_id:
+        return False, "Chưa cấu hình Telegram Bot Token / Chat ID"
     try:
         response = requests.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat_id, "text": message},
+            f"https://api.telegram.org/bot{resolved_token}/sendMessage",
+            json={"chat_id": resolved_chat_id, "text": message},
             timeout=timeout if timeout is not None else load_notification_config().timeout_seconds,
         )
         if response.status_code == 200:
@@ -94,13 +100,21 @@ def check_telegram_connection(
         return False, f"Lỗi mạng khi kết nối Telegram: {exc}"
 
 
-def send_email(message: str) -> tuple[bool, str]:
-    host = os.getenv("MINI_FLOOD_SMTP_HOST", "").strip()
-    port = int(os.getenv("MINI_FLOOD_SMTP_PORT", "587"))
-    username = os.getenv("MINI_FLOOD_SMTP_USERNAME", "").strip()
-    password = os.getenv("MINI_FLOOD_SMTP_PASSWORD", "")
-    recipients = [x.strip() for x in os.getenv("MINI_FLOOD_EMAIL_TO", "").split(",") if x.strip()]
-    sender = os.getenv("MINI_FLOOD_EMAIL_FROM", username).strip()
+def send_email(message: str, *, smtp_config: dict | None = None) -> tuple[bool, str]:
+    if smtp_config is not None:
+        host = str(smtp_config.get("smtp_host") or "").strip()
+        port = int(smtp_config.get("smtp_port") or 587)
+        username = str(smtp_config.get("smtp_username") or "").strip()
+        password = str(smtp_config.get("smtp_password") or "")
+        recipients = [x.strip() for x in str(smtp_config.get("email_to") or "").split(",") if x.strip()]
+        sender = str(smtp_config.get("email_from") or username).strip()
+    else:
+        host = os.getenv("MINI_FLOOD_SMTP_HOST", "").strip()
+        port = int(os.getenv("MINI_FLOOD_SMTP_PORT", "587"))
+        username = os.getenv("MINI_FLOOD_SMTP_USERNAME", "").strip()
+        password = os.getenv("MINI_FLOOD_SMTP_PASSWORD", "")
+        recipients = [x.strip() for x in os.getenv("MINI_FLOOD_EMAIL_TO", "").split(",") if x.strip()]
+        sender = os.getenv("MINI_FLOOD_EMAIL_FROM", username).strip()
     if not host or not sender or not recipients:
         return False, "Chưa cấu hình SMTP host/from/to"
 
@@ -422,10 +436,14 @@ class DeliveryWorker:
             if item is None:
                 break
             sender = self.senders.get(item["channel"])
-            configured = (bool(os.getenv("MINI_FLOOD_TELEGRAM_TOKEN") and os.getenv("MINI_FLOOD_TELEGRAM_CHAT_ID"))
-                          if sender is send_telegram else
-                          bool(os.getenv("MINI_FLOOD_SMTP_HOST") and os.getenv("MINI_FLOOD_EMAIL_TO"))
-                          if sender is send_email else True)
+            tg_cfg = self.db.get_effective_telegram_config() if sender is send_telegram else None
+            em_cfg = self.db.get_effective_email_config() if sender is send_email else None
+            configured = (
+                bool(tg_cfg and tg_cfg["enabled"] and tg_cfg["bot_token"] and tg_cfg["chat_id"])
+                if sender is send_telegram else
+                bool(em_cfg and em_cfg["enabled"] and em_cfg["smtp_host"] and em_cfg["email_to"] and em_cfg["email_from"])
+                if sender is send_email else True
+            )
             if not configured:
                 self.db.disable_delivery(int(item["id"]), item["claim_token"])
                 processed += 1
@@ -434,8 +452,17 @@ class DeliveryWorker:
                 ok, error = False, f"Kênh không hỗ trợ: {item['channel']}"
             else:
                 try:
-                    ok, error = (sender(item["message"], timeout=self.settings.notifications.timeout_seconds)
-                                 if sender is send_telegram else sender(item["message"]))
+                    if sender is send_telegram and tg_cfg is not None:
+                        ok, error = send_telegram(
+                            item["message"],
+                            timeout=self.settings.notifications.timeout_seconds,
+                            token=tg_cfg["bot_token"],
+                            chat_id=tg_cfg["chat_id"],
+                        )
+                    elif sender is send_email and em_cfg is not None:
+                        ok, error = send_email(item["message"], smtp_config=em_cfg)
+                    else:
+                        ok, error = sender(item["message"])
                 except Exception as exc:
                     ok, error = False, f"{type(exc).__name__}: {exc}"
             self.db.update_delivery(int(item["id"]), ok, error, item["claim_token"])

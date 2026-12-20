@@ -1,36 +1,36 @@
 ---
 version: alpha
-name: Obsidian
-description: Volcanic glass, phosphor purple, edge.
+name: Meta
+description: Photography-first. Binary light/dark. Meta-Blue CTAs.
 colors:
-  primary: "#E9E6F2"
-  secondary: "#8B8699"
-  tertiary: "#A78BFA"
-  neutral: "#13111C"
-  surface: "#1C1829"
-  on-primary: "#13111C"
+  primary: "#1C2B33"
+  secondary: "#606770"
+  tertiary: "#0866FF"
+  neutral: "#F0F2F5"
+  surface: "#FFFFFF"
+  on-primary: "#FFFFFF"
 typography:
   display:
     fontFamily: Inter
-    fontSize: 3.75rem
+    fontSize: 4.75rem
     fontWeight: 700
     letterSpacing: "-0.03em"
   h1:
     fontFamily: Inter
-    fontSize: 2.25rem
-    fontWeight: 700
-    letterSpacing: "-0.02em"
+    fontSize: 2.3rem
+    fontWeight: 600
   body:
     fontFamily: Inter
-    fontSize: 0.95rem
+    fontSize: 0.96rem
     lineHeight: 1.55
   label:
-    fontFamily: JetBrains Mono
-    fontSize: 0.72rem
-    letterSpacing: "0.04em"
+    fontFamily: Inter
+    fontSize: 0.78rem
+    fontWeight: 600
+    letterSpacing: "0"
 rounded:
   sm: 6px
-  md: 10px
+  md: 8px
   lg: 14px
 spacing:
   sm: 8px
@@ -50,23 +50,23 @@ components:
 ---
 ## Overview
 
-A knowledge-worker's dark palette. Deep obsidian surfaces, violet accent, monospace labels. Calm but insistent.
+Meta: photography-first retail store, binary light/dark surfaces, saturated Meta-blue CTAs.
 
 ## Colors
 
 The palette is built around high-contrast neutrals and a single accent that drives interaction.
 
-- **Primary (`#E9E6F2`):** Headlines and core text.
-- **Secondary (`#8B8699`):** Borders, captions, and metadata.
-- **Tertiary (`#A78BFA`):** The sole driver for interaction. Reserve it.
-- **Neutral (`#13111C`):** The page foundation.
+- **Primary (`#1C2B33`):** Headlines and core text.
+- **Secondary (`#606770`):** Borders, captions, and metadata.
+- **Tertiary (`#0866FF`):** The sole driver for interaction. Reserve it.
+- **Neutral (`#F0F2F5`):** The page foundation.
 
 ## Typography
 
-- **display:** Inter 3.75rem
-- **h1:** Inter 2.25rem
-- **body:** Inter 0.95rem
-- **label:** JetBrains Mono 0.72rem
+- **display:** Inter 4.75rem
+- **h1:** Inter 2.3rem
+- **body:** Inter 0.96rem
+- **label:** Inter 0.78rem
 
 ## Do's and Don'ts
 

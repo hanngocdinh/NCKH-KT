@@ -23,6 +23,11 @@ export interface StationConfig {
   hysteresis_cm: number;
   recovery_hold_seconds: number;
   warning_level_cm: number;
+  display_name?: string | null;
+  location_desc?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  source_type?: "real" | "simulated";
   updated_at?: string | null;
 }
 
@@ -31,6 +36,34 @@ export interface StationConfigUpdate {
   warning_margin_cm: number;
   hysteresis_cm: number;
   recovery_hold_seconds: number;
+  display_name?: string | null;
+  location_desc?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  source_type?: "real" | "simulated";
+}
+
+export interface StationLocationUpdate {
+  display_name: string | null;
+  location_desc: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  source_type: "real" | "simulated";
+}
+
+export interface MapStationItem extends StationConfig {
+  last_seen_at: string | null;
+  last_received?: TelemetryItem | null;
+  current_measurement?: TelemetryItem | null;
+  current_inference?: TelemetryItem | null;
+}
+
+export interface MapStationsResponse {
+  server_timestamp: string;
+  runtime_mode: "real" | "demo";
+  model_ready: boolean;
+  live_max_age_seconds: number;
+  items: MapStationItem[];
 }
 
 export interface ForecastEntry {
@@ -136,4 +169,45 @@ export type AuthKeyMode = "dashboard" | "device";
 export interface StoredAuth {
   mode: AuthKeyMode;
   key: string;
+}
+
+export interface TelegramChannelSettings {
+  enabled: boolean;
+  token_configured: boolean;
+  token_masked: string | null;
+  chat_id: string;
+  source: "db" | "env" | "none";
+  updated_at: string | null;
+}
+
+export interface EmailChannelSettings {
+  enabled: boolean;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_username: string;
+  password_configured: boolean;
+  email_from: string;
+  email_to: string;
+  source: "db" | "env" | "none";
+  updated_at: string | null;
+}
+
+export interface NotificationSettingsResponse {
+  telegram: TelegramChannelSettings;
+  email: EmailChannelSettings;
+}
+
+export interface NotificationSettingsUpdate {
+  telegram_enabled: boolean;
+  telegram_bot_token?: string | null;
+  clear_telegram_token?: boolean;
+  telegram_chat_id?: string | null;
+  email_enabled?: boolean;
+  smtp_host?: string | null;
+  smtp_port?: number | null;
+  smtp_username?: string | null;
+  smtp_password?: string | null;
+  clear_smtp_password?: boolean;
+  email_from?: string | null;
+  email_to?: string | null;
 }

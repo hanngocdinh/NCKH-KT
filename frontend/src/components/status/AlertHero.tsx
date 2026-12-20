@@ -1,50 +1,46 @@
 import { AlertOctagon, AlertTriangle, CheckCircle2, Clock } from "lucide-react";
 import type { TelemetryItem } from "../../api/types";
-import { ALERT_LABELS } from "../../lib/forecast";
 import { formatRelativeSeconds, formatVnTime } from "../../lib/format";
 import { useNowMs } from "../../lib/useNowMs";
+import type { OperatorStatus } from "../../lib/operatorStatus";
 
 interface AlertHeroProps {
   latest: TelemetryItem | null;
   modelReady: boolean;
+  status: OperatorStatus;
 }
 
 interface AlertVisuals {
   stripe: string;
   badge: string;
-  title: string;
   Icon: typeof Clock;
 }
 
-function getAlertVisuals(alertLevel: number | null): AlertVisuals {
-  if (alertLevel === 2) {
+function getAlertVisuals(state: OperatorStatus["state"]): AlertVisuals {
+  if (state === "danger") {
     return {
       stripe: "border-l-red-500",
       badge: "border-red-200 bg-red-50 text-red-700",
-      title: "Cảnh báo mức tràn — kiểm tra ngay",
       Icon: AlertOctagon,
     };
   }
-  if (alertLevel === 1) {
+  if (state === "warning") {
     return {
       stripe: "border-l-amber-500",
       badge: "border-amber-200 bg-amber-50 text-amber-700",
-      title: "Mực nước tiến sát ngưỡng cảnh báo",
       Icon: AlertTriangle,
     };
   }
-  if (alertLevel === 0) {
+  if (state === "normal") {
     return {
       stripe: "border-l-emerald-500",
       badge: "border-emerald-200 bg-emerald-50 text-emerald-700",
-      title: "Hệ thống hoạt động bình thường",
       Icon: CheckCircle2,
     };
   }
   return {
-    stripe: "border-l-obs-accent",
-    badge: "border-obs-border bg-obs-elevated text-obs-primary",
-    title: "Đang chờ dữ liệu từ thiết bị",
+    stripe: state === "stale" ? "border-l-amber-500" : "border-l-obs-accent",
+    badge: state === "stale" ? "border-amber-200 bg-amber-50 text-amber-700" : "border-obs-border bg-obs-elevated text-obs-primary",
     Icon: Clock,
   };
 }
@@ -58,24 +54,15 @@ function describeModelStatus(
   return modelReady ? "CHỜ MẪU" : "CHƯA NẠP";
 }
 
-export function AlertHero({ latest, modelReady }: AlertHeroProps) {
+export function AlertHero({ latest, modelReady, status }: AlertHeroProps) {
   const nowMs = useNowMs();
-  const alertLevel = latest?.alert_level ?? null;
-  const label =
-    alertLevel !== null && alertLevel in ALERT_LABELS
-      ? ALERT_LABELS[alertLevel]
-      : "Chờ dữ liệu";
-
-  const { stripe, badge, title, Icon } = getAlertVisuals(alertLevel);
-  const factor = latest?.main_factor || title;
+  const { stripe, badge, Icon } = getAlertVisuals(status.state);
   const updatedText = formatRelativeSeconds(
     latest?.server_timestamp ?? latest?.timestamp,
     nowMs,
   );
-  const qualityText =
-    latest?.quality_status === "valid"
-      ? "HỢP LỆ"
-      : (latest?.quality_status ?? "—").toUpperCase();
+  const qualityText = !latest ? "CHƯA CÓ" : latest.stale ? "ĐÃ CŨ" :
+    latest.quality_status === "valid" ? "HỢP LỆ" : "CẦN KIỂM TRA";
 
   return (
     <section
@@ -83,7 +70,7 @@ export function AlertHero({ latest, modelReady }: AlertHeroProps) {
       className={`flex h-full flex-col justify-between gap-3 rounded-obs-lg border border-obs-border border-l-3 bg-obs-surface p-4 ${stripe}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="obs-label">Trạng thái vận hành</span>
+        <span className="obs-label">Tình trạng tại trạm</span>
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="rounded-obs-sm border border-obs-border bg-obs-elevated px-2 py-0.5 font-mono text-[10px] text-obs-secondary">
             MẪU: <strong className="text-obs-primary">{qualityText}</strong>
@@ -102,15 +89,15 @@ export function AlertHero({ latest, modelReady }: AlertHeroProps) {
           className={`inline-flex items-center gap-1.5 rounded-obs-sm border px-3 py-1.5 font-mono text-xs font-bold tracking-wider uppercase ${badge}`}
         >
           <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{label}</span>
+          <span>{status.label}</span>
         </div>
 
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-base font-bold text-obs-primary">
-            {factor}
+          <h2 className="text-base font-bold text-obs-primary">
+            {status.title}
           </h2>
           <p className="text-xs text-obs-secondary">
-            <span className="tabular-nums">{updatedText}</span>
+            <span className="tabular-nums">{latest ? `Mẫu gần nhất: ${updatedText}` : updatedText}</span>
             {latest?.timestamp ? (
               <>
                 {" · "}
@@ -123,6 +110,12 @@ export function AlertHero({ latest, modelReady }: AlertHeroProps) {
           </p>
         </div>
       </div>
+      <p className="border-t border-obs-border pt-2.5 text-sm font-medium text-obs-primary">
+        {status.action}
+      </p>
+      {latest?.main_factor && !latest.stale && (
+        <p className="text-xs text-obs-secondary">Ghi nhận: {latest.main_factor}</p>
+      )}
     </section>
   );
 }

@@ -19,6 +19,7 @@ interface KpiGridProps {
   forecasts: Record<number, ValidatedForecast>;
   modelReady?: boolean;
   inferenceStatus?: string;
+  isStale?: boolean;
 }
 
 export function KpiGrid({
@@ -30,6 +31,7 @@ export function KpiGrid({
   forecasts,
   modelReady = false,
   inferenceStatus,
+  isStale = false,
 }: KpiGridProps) {
   const horizons = Object.keys(forecasts)
     .map(Number)
@@ -50,7 +52,7 @@ export function KpiGrid({
     >
       <div className="rounded-obs-lg border border-obs-border bg-obs-surface p-4">
         <div className="flex items-center justify-between">
-          <span className="obs-label">Mực nước</span>
+          <span className="obs-label">{isStale ? "Mực nước lần đo cuối" : "Mực nước"}</span>
           <Waves className="h-3.5 w-3.5 text-obs-accent" aria-hidden="true" />
         </div>
         <div className="font-display mt-2 flex items-baseline gap-1 text-xl text-obs-primary">
@@ -68,13 +70,13 @@ export function KpiGrid({
           )}
         </div>
         <div className="mt-1 text-[11px] text-obs-secondary">
-          {overflowPct !== null ? `${overflowPct}% mức tràn` : "Chờ mẫu hợp lệ"}
+          {isStale ? "Đang chờ số đo mới" : overflowPct !== null ? `${overflowPct}% mức tràn` : "Chờ mẫu hợp lệ"}
         </div>
       </div>
 
       <div className="rounded-obs-lg border border-obs-border bg-obs-surface p-4">
         <div className="flex items-center justify-between">
-          <span className="obs-label">Cường độ mưa</span>
+          <span className="obs-label">{isStale ? "Mưa lần đo cuối" : "Cường độ mưa"}</span>
           <CloudRain className="h-3.5 w-3.5 text-obs-secondary" aria-hidden="true" />
         </div>
         <div className="font-display mt-2 flex items-baseline gap-1 text-xl text-obs-primary">
@@ -96,7 +98,7 @@ export function KpiGrid({
           )}
         </div>
         <div className="mt-1 text-[11px] text-obs-secondary">
-          {rainRateMmh === null
+          {isStale ? "Đang chờ số đo mới" : rainRateMmh === null
             ? "Chờ mẫu hợp lệ"
             : rainValid
               ? describeRainRate(rainRateMmh)
@@ -188,14 +190,18 @@ export function KpiGrid({
             <Sparkles className="h-3.5 w-3.5 text-obs-accent" aria-hidden="true" />
           </div>
           <div className="font-display mt-2 text-base font-semibold text-obs-secondary">
-            {inferenceStatus === "warming_up"
+            {isStale
+              ? "Chờ dữ liệu mới"
+              : inferenceStatus === "warming_up"
               ? "Đang gom mẫu..."
               : modelReady
                 ? "Chờ chuỗi mẫu"
                 : "Chưa nạp model"}
           </div>
           <div className="mt-1 text-[11px] text-obs-secondary">
-            {modelReady
+            {isStale
+              ? "Dự báo cũ đã được ẩn"
+              : modelReady
               ? "Tự dự báo khi đủ 4 mẫu hợp lệ"
               : "Kiểm tra mục Thông số kỹ thuật"}
           </div>

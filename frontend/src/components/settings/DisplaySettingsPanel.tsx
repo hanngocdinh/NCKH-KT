@@ -5,6 +5,7 @@ import {
   type ChartRangeKey,
   type UserPreferences,
 } from "../../lib/preferences";
+import { SelectField } from "../ui/SelectField";
 
 interface DisplaySettingsPanelProps {
   preferences: UserPreferences;
@@ -13,6 +14,13 @@ interface DisplaySettingsPanelProps {
 
 const HISTORY_OPTIONS = [100, 240, 500, 1000] as const;
 const POLL_OPTIONS = [3, 5, 10, 30] as const;
+
+const CHART_RANGE_OPTIONS: ReadonlyArray<{ value: ChartRangeKey; label: string }> = [
+  { value: "5m", label: "5 phút gần nhất" },
+  { value: "15m", label: "15 phút gần nhất" },
+  { value: "1h", label: "1 giờ gần nhất" },
+  { value: "all", label: "Toàn bộ lịch sử đã tải" },
+];
 
 export function DisplaySettingsPanel({
   preferences,
@@ -30,44 +38,40 @@ export function DisplaySettingsPanel({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <label className="block space-y-1.5">
+        <div className="flex flex-col gap-1.5">
           <span className="obs-label block">Số bản ghi lịch sử</span>
-          <select
-            value={preferences.historyLimit}
-            onChange={(e) =>
+          <SelectField
+            ariaLabel="Số bản ghi lịch sử"
+            value={String(preferences.historyLimit)}
+            onChange={(val) =>
               onUpdatePreferences({
                 ...preferences,
-                historyLimit: Number(e.target.value),
+                historyLimit: Number(val),
               })
             }
+            options={HISTORY_OPTIONS.map((count) => ({
+              value: String(count),
+              label: `${count} mẫu gần nhất`,
+            }))}
             className="h-10 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 font-mono text-sm text-obs-primary"
-          >
-            {HISTORY_OPTIONS.map((count) => (
-              <option key={count} value={count}>
-                {count} mẫu gần nhất
-              </option>
-            ))}
-          </select>
-        </label>
+          />
+        </div>
 
-        <label className="block space-y-1.5">
+        <div className="flex flex-col gap-1.5">
           <span className="obs-label block">Khung thời gian mặc định</span>
-          <select
+          <SelectField
+            ariaLabel="Khung thời gian mặc định"
             value={preferences.defaultChartRange}
-            onChange={(e) =>
+            onChange={(val) =>
               onUpdatePreferences({
                 ...preferences,
-                defaultChartRange: e.target.value as ChartRangeKey,
+                defaultChartRange: val as ChartRangeKey,
               })
             }
+            options={CHART_RANGE_OPTIONS}
             className="h-10 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 text-sm text-obs-primary"
-          >
-            <option value="5m">5 phút gần nhất</option>
-            <option value="15m">15 phút gần nhất</option>
-            <option value="1h">1 giờ gần nhất</option>
-            <option value="all">Toàn bộ lịch sử đã tải</option>
-          </select>
-        </label>
+          />
+        </div>
       </div>
 
       <div className="space-y-3 rounded-obs-lg border border-obs-border bg-obs-bg p-4">
@@ -81,24 +85,23 @@ export function DisplaySettingsPanel({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <select
+            <SelectField
               disabled={!preferences.autoSync}
-              aria-label="Chu kỳ kiểm tra dự phòng"
-              value={preferences.fallbackPollSeconds}
-              onChange={(e) =>
+              ariaLabel="Chu kỳ kiểm tra dự phòng"
+              value={String(preferences.fallbackPollSeconds)}
+              onChange={(val) =>
                 onUpdatePreferences({
                   ...preferences,
-                  fallbackPollSeconds: Number(e.target.value),
+                  fallbackPollSeconds: Number(val),
                 })
               }
-              className="h-9 rounded-obs-sm border border-obs-border bg-obs-surface px-2.5 font-mono text-xs text-obs-primary disabled:opacity-40"
-            >
-              {POLL_OPTIONS.map((sec) => (
-                <option key={sec} value={sec}>
-                  {sec} giây
-                </option>
-              ))}
-            </select>
+              menuAlign="right"
+              options={POLL_OPTIONS.map((sec) => ({
+                value: String(sec),
+                label: `${sec} giây`,
+              }))}
+              className="h-8 min-w-[88px] rounded-obs-sm border border-obs-border bg-obs-surface px-2.5 font-mono text-xs text-obs-primary"
+            />
             <input
               type="checkbox"
               aria-label="Bật tự động kiểm tra dự phòng"
@@ -106,7 +109,7 @@ export function DisplaySettingsPanel({
               onChange={(e) =>
                 onUpdatePreferences({ ...preferences, autoSync: e.target.checked })
               }
-              className="h-4 w-4 accent-[#7C3AED]"
+              className="h-4 w-4 accent-[#0866FF]"
             />
           </div>
         </div>
@@ -139,7 +142,7 @@ export function DisplaySettingsPanel({
                   soundAlert: e.target.checked,
                 })
               }
-              className="h-4 w-4 accent-[#7C3AED]"
+              className="h-4 w-4 accent-[#0866FF]"
             />
           </div>
         </div>

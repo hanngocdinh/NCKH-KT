@@ -4,6 +4,7 @@ interface WaterGaugeProps {
   currentLevelCm: number | null;
   warningLevelCm: number | null;
   overflowLevelCm: number | null;
+  isStale?: boolean;
   onEditThresholds?: () => void;
 }
 
@@ -11,6 +12,7 @@ export function WaterGauge({
   currentLevelCm,
   warningLevelCm,
   overflowLevelCm,
+  isStale = false,
   onEditThresholds,
 }: WaterGaugeProps) {
   const overflow = overflowLevelCm ?? 40;
@@ -30,7 +32,9 @@ export function WaterGauge({
   const barColor =
     currentLevelCm === null
       ? "bg-obs-elevated"
-      : level >= overflow
+      : isStale
+        ? "Số đo cuối cùng; cần mẫu mới để đánh giá hiện tại"
+        : level >= overflow
         ? "bg-red-500"
         : level >= warning
           ? "bg-amber-500"
@@ -51,7 +55,7 @@ export function WaterGauge({
       className="flex h-full flex-col justify-between gap-2.5 rounded-obs-lg border border-obs-border bg-obs-surface p-4"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="obs-label">Thước đo ngưỡng</span>
+        <span className="obs-label">{isStale ? "Mực nước lần đo cuối" : "Mực nước so với ngưỡng"}</span>
         <div className="flex items-center gap-2">
           <span className="font-display text-lg text-obs-primary">
             {currentLevelCm !== null ? `${currentLevelCm.toFixed(1)} cm` : "—"}
@@ -63,7 +67,7 @@ export function WaterGauge({
               className="inline-flex items-center gap-1 rounded-obs-sm border border-obs-border bg-obs-elevated px-2 py-0.5 font-mono text-[10px] font-medium text-obs-primary transition-colors hover:border-obs-accent hover:text-obs-accent"
             >
               <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
-              NGƯỠNG
+              Sửa ngưỡng
             </button>
           )}
         </div>

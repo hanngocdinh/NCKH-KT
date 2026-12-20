@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  BarChart3,
   Check,
   ChevronDown,
+  House,
+  Map as MapIcon,
   Plus,
   RefreshCw,
   Settings,
@@ -10,42 +13,55 @@ import {
 import type { StreamState } from "../../api/hooks";
 import type { StationSummary } from "../../api/types";
 
+export type AppView = "welcome" | "map" | "station";
+
 interface HeaderProps {
+  activeView: AppView;
+  onChangeView: (view: AppView) => void;
   deviceId: string;
   stations: StationSummary[];
+  stationNames?: Record<string, string>;
   onSelectDevice: (id: string) => void;
   onRefresh: () => void;
   isRefreshing: boolean;
   streamState: StreamState;
   isStale: boolean;
+  hasData: boolean;
   hasAuthKey: boolean;
   onOpenSettings: () => void;
 }
 
-function getConnectionBadge(streamState: StreamState, isStale: boolean) {
+function getConnectionBadge(streamState: StreamState, isStale: boolean, hasData: boolean) {
   if (streamState === "error") {
-    return { dot: "bg-red-500", label: "MẤT KẾT NỐI", pulse: false };
+    return { dot: "bg-red-500", label: "Kết nối gián đoạn", pulse: false };
   }
   if (streamState === "connected" && isStale) {
-    return { dot: "bg-amber-500", label: "CHỜ MẪU", pulse: false };
+    return { dot: "bg-amber-500", label: "Chờ số đo mới", pulse: false };
+  }
+  if (streamState === "connected" && !hasData) {
+    return { dot: "bg-amber-500", label: "Đã kết nối, chờ số đo", pulse: false };
   }
   if (streamState === "connected") {
-    return { dot: "bg-emerald-500", label: "LIVE", pulse: true };
+    return { dot: "bg-emerald-500", label: "Đang nhận dữ liệu", pulse: true };
   }
   if (streamState === "idle") {
-    return { dot: "bg-obs-secondary", label: "CHỜ KHOÁ", pulse: false };
+    return { dot: "bg-obs-secondary", label: "Cần đăng nhập", pulse: false };
   }
-  return { dot: "bg-obs-secondary", label: "KẾT NỐI...", pulse: false };
+  return { dot: "bg-obs-secondary", label: "Đang kết nối...", pulse: false };
 }
 
 export function Header({
+  activeView,
+  onChangeView,
   deviceId,
   stations,
+  stationNames = {},
   onSelectDevice,
   onRefresh,
   isRefreshing,
   streamState,
   isStale,
+  hasData,
   hasAuthKey,
   onOpenSettings,
 }: HeaderProps) {
@@ -79,21 +95,78 @@ export function Header({
     }
   };
 
-  const badge = getConnectionBadge(streamState, isStale);
+  const badge = getConnectionBadge(streamState, isStale, hasData);
+  const activeDisplayLabel = stationNames[deviceId]
+    ? `${stationNames[deviceId]} (${deviceId})`
+    : deviceId;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-obs-border bg-obs-bg/95 backdrop-blur-xs">
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-obs-sm border border-obs-border bg-obs-surface text-obs-accent">
-            <Waves className="h-4 w-4" aria-hidden="true" />
-          </div>
-          <h1 className="text-sm font-bold tracking-tight text-obs-primary sm:text-base">
-            Giám sát Mực nước
-          </h1>
+    <header className="sticky top-0 z-30 border-b border-obs-border bg-obs-surface/95 backdrop-blur-xs">
+      <div className="mx-auto flex h-14 w-full items-center justify-between gap-3 px-3 sm:px-5 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-6">
+        {/* Left: Brand */}
+        <div className="flex min-w-0 items-center justify-self-start">
+          <button
+            type="button"
+            onClick={() => onChangeView("welcome")}
+            className="flex items-center gap-2.5 rounded-obs-md py-1 pr-1.5 text-left transition-opacity hover:opacity-85"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-obs-md bg-obs-accent-subtle text-obs-accent">
+              <Waves className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <h1 className="hidden whitespace-nowrap text-sm font-bold tracking-tight text-obs-primary sm:block sm:text-[15px]">
+              Theo dõi mực nước
+            </h1>
+          </button>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        {/* Center: Primary Navigation */}
+        <nav
+          aria-label="Điều hướng chính"
+          className="inline-flex h-9 shrink-0 items-center justify-self-center rounded-obs-md border border-obs-border bg-obs-bg p-0.5"
+        >
+          <button
+            type="button"
+            aria-current={activeView === "welcome" ? "page" : undefined}
+            onClick={() => onChangeView("welcome")}
+            className={`inline-flex h-full items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-xs font-semibold transition-colors ${
+              activeView === "welcome"
+                ? "bg-obs-surface text-obs-accent shadow-2xs"
+                : "text-obs-secondary hover:text-obs-primary"
+            }`}
+          >
+            <House className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Giới thiệu</span>
+          </button>
+          <button
+            type="button"
+            aria-current={activeView === "map" ? "page" : undefined}
+            onClick={() => onChangeView("map")}
+            className={`inline-flex h-full items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-xs font-semibold transition-colors ${
+              activeView === "map"
+                ? "bg-obs-surface text-obs-accent shadow-2xs"
+                : "text-obs-secondary hover:text-obs-primary"
+            }`}
+          >
+            <MapIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Bản đồ</span>
+          </button>
+          <button
+            type="button"
+            aria-current={activeView === "station" ? "page" : undefined}
+            onClick={() => onChangeView("station")}
+            className={`inline-flex h-full items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-xs font-semibold transition-colors ${
+              activeView === "station"
+                ? "bg-obs-surface text-obs-accent shadow-2xs"
+                : "text-obs-secondary hover:text-obs-primary"
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Chi tiết trạm</span>
+          </button>
+        </nav>
+
+        {/* Right: Station Selector, Connection Status, Refresh, Settings */}
+        <div className="flex shrink-0 items-center justify-end gap-2 justify-self-end">
           {customMode ? (
             <form onSubmit={handleCustomSubmit} className="flex items-center gap-1.5">
               <label htmlFor="custom-device-input" className="sr-only">
@@ -106,18 +179,18 @@ export function Header({
                 onChange={(e) => setCustomInput(e.target.value)}
                 placeholder="Mã trạm..."
                 autoFocus
-                className="h-8 w-36 rounded-obs-sm border border-obs-border bg-obs-surface px-2.5 font-mono text-xs text-obs-primary focus:border-obs-accent sm:w-44"
+                className="h-9 w-36 rounded-obs-md border border-obs-border bg-obs-bg px-2.5 font-mono text-xs text-obs-primary focus:border-obs-accent sm:w-44"
               />
               <button
                 type="submit"
-                className="h-8 rounded-obs-sm bg-obs-accent px-3 text-xs font-semibold text-obs-on-accent hover:opacity-90"
+                className="h-9 whitespace-nowrap rounded-obs-md bg-obs-accent px-3 text-xs font-semibold text-obs-on-accent hover:opacity-90"
               >
                 Chọn
               </button>
               <button
                 type="button"
                 onClick={() => setCustomMode(false)}
-                className="h-8 rounded-obs-sm border border-obs-border bg-obs-surface px-2.5 text-xs text-obs-secondary hover:text-obs-primary"
+                className="h-9 whitespace-nowrap rounded-obs-md border border-obs-border bg-obs-surface px-2.5 text-xs text-obs-secondary hover:text-obs-primary"
               >
                 Huỷ
               </button>
@@ -129,11 +202,13 @@ export function Header({
                 aria-label="Chọn trạm quan trắc"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((o) => !o)}
-                className="inline-flex h-8 items-center gap-2 rounded-obs-sm border border-obs-border bg-obs-surface px-2.5 font-mono text-xs font-medium text-obs-primary transition-colors hover:bg-obs-elevated"
+                className="inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-obs-md border border-obs-border bg-obs-bg px-3 font-mono text-xs font-medium text-obs-primary transition-colors hover:border-obs-accent/50 hover:bg-obs-elevated/70"
               >
-                <span className="max-w-36 truncate sm:max-w-48">{deviceId}</span>
+                <span className="max-w-28 truncate sm:max-w-44">
+                  {activeDisplayLabel}
+                </span>
                 <ChevronDown
-                  className={`h-3.5 w-3.5 text-obs-secondary transition-transform ${
+                  className={`h-3.5 w-3.5 shrink-0 text-obs-secondary transition-transform ${
                     menuOpen ? "rotate-180" : ""
                   }`}
                   aria-hidden="true"
@@ -144,7 +219,7 @@ export function Header({
                 <div
                   role="listbox"
                   aria-label="Danh sách trạm"
-                  className="absolute top-9 right-0 z-40 min-w-52 rounded-obs-md border border-obs-border bg-obs-surface p-1 shadow-xl sm:left-0 sm:right-auto"
+                  className="absolute top-10 right-0 z-40 min-w-52 rounded-obs-md border border-obs-border bg-obs-surface p-1 shadow-xl"
                 >
                   {options.map((station) => {
                     const selected = station.device_id === deviceId;
@@ -161,10 +236,14 @@ export function Header({
                         className={`flex w-full items-center justify-between gap-2 rounded-obs-sm px-2.5 py-1.5 text-left font-mono text-xs transition-colors ${
                           selected
                             ? "bg-obs-accent-subtle font-semibold text-obs-accent"
-                            : "text-obs-primary hover:bg-obs-elevated"
+                            : "text-obs-primary hover:bg-obs-bg"
                         }`}
                       >
-                        <span className="truncate">{station.device_id}</span>
+                        <span className="truncate">
+                          {stationNames[station.device_id]
+                            ? `${stationNames[station.device_id]} (${station.device_id})`
+                            : station.device_id}
+                        </span>
                         {selected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                       </button>
                     );
@@ -176,9 +255,9 @@ export function Header({
                       setMenuOpen(false);
                       setCustomMode(true);
                     }}
-                    className="flex w-full items-center gap-1.5 rounded-obs-sm px-2.5 py-1.5 text-left text-xs font-medium text-obs-accent hover:bg-obs-elevated"
+                    className="flex w-full items-center gap-1.5 rounded-obs-sm px-2.5 py-1.5 text-left text-xs font-medium text-obs-accent hover:bg-obs-bg"
                   >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Nhập mã trạm khác...</span>
                   </button>
                 </div>
@@ -189,15 +268,17 @@ export function Header({
           <div
             role="status"
             aria-live="polite"
-            className="inline-flex h-8 items-center gap-1.5 rounded-obs-sm border border-obs-border bg-obs-surface px-2.5 font-mono text-[11px] tracking-wider text-obs-primary"
+            aria-label={badge.label}
+            title={badge.label}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-obs-md border border-obs-border bg-obs-bg px-2.5 text-xs font-medium text-obs-primary"
           >
-            <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
+            <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
               {badge.pulse && (
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75" />
               )}
-              <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${badge.dot}`} />
+              <span className={`relative inline-flex h-2 w-2 rounded-full ${badge.dot}`} />
             </span>
-            <span>{badge.label}</span>
+            <span className="hidden xl:inline">{badge.label}</span>
           </div>
 
           <button
@@ -205,7 +286,7 @@ export function Header({
             aria-label="Làm mới dữ liệu ngay"
             title="Làm mới dữ liệu ngay"
             onClick={onRefresh}
-            className="flex h-8 w-8 items-center justify-center rounded-obs-sm border border-obs-border bg-obs-surface text-obs-secondary transition-colors hover:bg-obs-elevated hover:text-obs-primary"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-obs-md border border-obs-border bg-obs-bg text-obs-secondary transition-colors hover:border-obs-accent/50 hover:text-obs-primary"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin text-obs-accent" : ""}`}
@@ -216,13 +297,13 @@ export function Header({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="relative inline-flex h-8 items-center gap-1.5 rounded-obs-sm bg-obs-accent px-3 text-xs font-semibold text-obs-on-accent transition-opacity hover:opacity-90"
+            className="relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-obs-md bg-obs-accent px-3.5 text-xs font-semibold text-obs-on-accent transition-opacity hover:opacity-90"
           >
-            <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+            <Settings className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="hidden sm:inline">Cài đặt</span>
             {!hasAuthKey && (
               <span
-                className="h-1.5 w-1.5 rounded-full bg-obs-on-accent"
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-obs-on-accent"
                 title="Chưa nhập khoá API"
               />
             )}

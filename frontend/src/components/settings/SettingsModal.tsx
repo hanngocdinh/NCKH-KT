@@ -1,14 +1,30 @@
 import { useEffect } from "react";
-import { Database, KeyRound, MonitorCog, Sliders, X } from "lucide-react";
+import {
+  BellRing,
+  Database,
+  KeyRound,
+  MapPin,
+  MonitorCog,
+  Sliders,
+  X,
+} from "lucide-react";
 import type { StreamState } from "../../api/hooks";
-import type { StationConfig, StoredAuth } from "../../api/types";
+import type { MapStationItem, StationConfig, StoredAuth } from "../../api/types";
 import type { UserPreferences } from "../../lib/preferences";
 import { ThresholdTab } from "../tabs/ThresholdTab";
 import { AuthSettingsPanel } from "./AuthSettingsPanel";
 import { DisplaySettingsPanel } from "./DisplaySettingsPanel";
+import { NotificationSettingsPanel } from "./NotificationSettingsPanel";
 import { SessionSettingsPanel } from "./SessionSettingsPanel";
+import { StationLocationPanel } from "./StationLocationPanel";
 
-export type SettingsSection = "thresholds" | "display" | "sessions" | "auth";
+export type SettingsSection =
+  | "thresholds"
+  | "location"
+  | "notifications"
+  | "display"
+  | "sessions"
+  | "auth";
 
 interface SettingsModalProps {
   open: boolean;
@@ -17,6 +33,7 @@ interface SettingsModalProps {
   onChangeSection: (section: SettingsSection) => void;
   onClose: () => void;
   deviceId: string;
+  stations: MapStationItem[];
   stationConfig: StationConfig | null | undefined;
   preferences: UserPreferences;
   onUpdatePreferences: (next: UserPreferences) => void;
@@ -33,6 +50,8 @@ const NAV_ITEMS: ReadonlyArray<{
   Icon: typeof Sliders;
 }> = [
   { key: "thresholds", label: "Ngưỡng cảnh báo", Icon: Sliders },
+  { key: "location", label: "Vị trí trạm", Icon: MapPin },
+  { key: "notifications", label: "Thông báo", Icon: BellRing },
   { key: "display", label: "Hiển thị & Đồng bộ", Icon: MonitorCog },
   { key: "sessions", label: "Phiên đo & Dữ liệu", Icon: Database },
   { key: "auth", label: "Kết nối & Bảo mật", Icon: KeyRound },
@@ -45,6 +64,7 @@ export function SettingsModal({
   onChangeSection,
   onClose,
   deviceId,
+  stations,
   stationConfig,
   preferences,
   onUpdatePreferences,
@@ -72,7 +92,7 @@ export function SettingsModal({
       aria-label="Cài đặt hệ thống"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3 backdrop-blur-[1px] sm:p-5"
     >
-      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-obs-lg border border-obs-border bg-obs-surface shadow-2xl">
+      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-obs-lg border border-obs-border bg-obs-surface shadow-2xl md:h-[640px]">
         <div className="flex items-center justify-between border-b border-obs-border px-5 py-3.5">
           <h2 className="text-sm font-bold text-obs-primary sm:text-base">
             Cài đặt hệ thống
@@ -131,6 +151,18 @@ export function SettingsModal({
                   auth={auth}
                 />
               </div>
+            )}
+
+            {section === "location" && (
+              <StationLocationPanel
+                deviceId={deviceId}
+                stations={stations}
+                auth={auth}
+              />
+            )}
+
+            {section === "notifications" && (
+              <NotificationSettingsPanel auth={auth} />
             )}
 
             {section === "display" && (

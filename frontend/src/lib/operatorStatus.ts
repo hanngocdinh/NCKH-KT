@@ -1,0 +1,49 @@
+import type { TelemetryItem } from "../api/types";
+
+export type OperatorState = "waiting" | "stale" | "unknown" | "normal" | "warning" | "danger";
+
+export interface OperatorStatus {
+  state: OperatorState;
+  label: string;
+  title: string;
+  action: string;
+}
+
+export function getOperatorStatus(latest: TelemetryItem | null): OperatorStatus {
+  if (!latest) return {
+    state: "waiting",
+    label: "Chưa có dữ liệu",
+    title: "Đang chờ số đo đầu tiên",
+    action: "Kiểm tra thiết bị đã bật và đang gửi dữ liệu cho đúng trạm.",
+  };
+  if (latest.stale) return {
+    state: "stale",
+    label: "Dữ liệu đã cũ",
+    title: "Chưa thể xác nhận tình trạng hiện tại",
+    action: "Kiểm tra kết nối thiết bị và quan sát trực tiếp tại trạm nếu cần.",
+  };
+  if (latest.alert_level === 2) return {
+    state: "danger",
+    label: "Nguy hiểm",
+    title: "Mực nước đã tới mức nguy hiểm",
+    action: "Kiểm tra hiện trường ngay và thực hiện quy trình ứng phó của đơn vị.",
+  };
+  if (latest.alert_level === 1) return {
+    state: "warning",
+    label: "Cảnh báo",
+    title: "Mực nước đang ở mức cảnh báo",
+    action: "Theo dõi sát diễn biến và chuẩn bị phương án ứng phó.",
+  };
+  if (latest.alert_level === 0) return {
+    state: "normal",
+    label: "Trong ngưỡng",
+    title: "Mực nước hiện trong ngưỡng theo dõi",
+    action: "Tiếp tục theo dõi; cảnh báo sẽ cập nhật khi có mẫu mới.",
+  };
+  return {
+    state: "unknown",
+    label: "Chưa xác định",
+    title: "Chưa đủ dữ liệu để đánh giá mức cảnh báo",
+    action: "Theo dõi số đo và kiểm tra thiết bị nếu trạng thái này kéo dài.",
+  };
+}

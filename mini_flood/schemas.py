@@ -72,6 +72,11 @@ class StationConfigUpdate(BaseModel):
     warning_margin_cm: float = Field(gt=0, le=1000)
     hysteresis_cm: float = Field(ge=0, le=100)
     recovery_hold_seconds: int = Field(ge=0, le=86400)
+    display_name: str | None = Field(default=None, max_length=120)
+    location_desc: str | None = Field(default=None, max_length=240)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    source_type: str | None = Field(default=None, pattern=r"^(real|simulated)$")
 
     @model_validator(mode="after")
     def validate_relationships(self) -> "StationConfigUpdate":
@@ -82,4 +87,46 @@ class StationConfigUpdate(BaseModel):
             raise ValueError(
                 "hysteresis_cm phải nhỏ hơn cả ngưỡng cảnh báo và vùng đệm cảnh báo"
             )
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Cần nhập đủ cả vĩ độ (latitude) và kinh độ (longitude)")
         return self
+
+
+class StationLocationUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = Field(default=None, max_length=120)
+    location_desc: str | None = Field(default=None, max_length=240)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    source_type: str = Field(default="real", pattern=r"^(real|simulated)$")
+
+    @model_validator(mode="after")
+    def validate_coordinate_pair(self) -> "StationLocationUpdate":
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Cần nhập đủ cả vĩ độ (latitude) và kinh độ (longitude)")
+        return self
+
+
+class NotificationSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    telegram_enabled: bool = True
+    telegram_bot_token: str | None = Field(default=None, max_length=256)
+    clear_telegram_token: bool = False
+    telegram_chat_id: str | None = Field(default=None, max_length=128)
+    email_enabled: bool | None = None
+    smtp_host: str | None = Field(default=None, max_length=256)
+    smtp_port: int | None = Field(default=None, ge=1, le=65535)
+    smtp_username: str | None = Field(default=None, max_length=256)
+    smtp_password: str | None = Field(default=None, max_length=256)
+    clear_smtp_password: bool = False
+    email_from: str | None = Field(default=None, max_length=256)
+    email_to: str | None = Field(default=None, max_length=512)
+
+
+class TelegramPingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    bot_token: str | None = Field(default=None, max_length=256)
+    chat_id: str | None = Field(default=None, max_length=128)

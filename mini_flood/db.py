@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import uuid
@@ -40,6 +41,11 @@ CREATE TABLE IF NOT EXISTS station_configs (
     warning_margin_cm REAL NOT NULL,
     hysteresis_cm REAL NOT NULL,
     recovery_hold_seconds INTEGER NOT NULL,
+    display_name TEXT,
+    location_desc TEXT,
+    latitude REAL,
+    longitude REAL,
+    source_type TEXT NOT NULL DEFAULT 'real',
     updated_at TEXT NOT NULL
 );
 
@@ -96,6 +102,12 @@ CREATE TABLE IF NOT EXISTS inference_runs (
     telemetry_id INTEGER PRIMARY KEY REFERENCES telemetry(id),
     trace_json TEXT NOT NULL,
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notification_channels (
+    channel TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    config_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
 );
 """
 
@@ -213,6 +225,20 @@ class MiniFloodDatabase:
                 if name not in delivery_columns:
                     conn.execute(f"ALTER TABLE delivery_attempts ADD COLUMN {name} TEXT")
 
+            station_columns = {
+                row[1] for row in conn.execute("PRAGMA table_info(station_configs)").fetchall()
+            }
+            station_additions = {
+                "display_name": "TEXT",
+                "location_desc": "TEXT",
+                "latitude": "REAL",
+                "longitude": "REAL",
+                "source_type": "TEXT NOT NULL DEFAULT 'real'",
+            }
+            for name, definition in station_additions.items():
+                if name not in station_columns:
+                    conn.execute(f"ALTER TABLE station_configs ADD COLUMN {name} {definition}")
+
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
         current = getattr(self._transactions, "connection", None)
@@ -297,29 +323,134 @@ class MiniFloodDatabase:
         warning_margin_cm: float,
         hysteresis_cm: float,
         recovery_hold_seconds: int,
+        display_name: str | None = None,
+        location_desc: str | None = None,
+        latitude: float | None = None,
+        longitude: float | None = None,
+        source_type: str | None = None,
     ) -> dict[str, Any]:
         with self.connect() as conn:
             conn.execute(
                 """
                 INSERT INTO station_configs (
                     device_id, overflow_level_cm, warning_margin_cm,
-                    hysteresis_cm, recovery_hold_seconds, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    hysteresis_cm, recovery_hold_seconds,
+                    display_name, location_desc, latitude, longitude, source_type,
+                    updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 'real'), ?)
                 ON CONFLICT(device_id) DO UPDATE SET
                     overflow_level_cm=excluded.overflow_level_cm,
                     warning_margin_cm=excluded.warning_margin_cm,
                     hysteresis_cm=excluded.hysteresis_cm,
                     recovery_hold_seconds=excluded.recovery_hold_seconds,
+                    display_name=COALESCE(excluded.display_name, station_configs.display_name),
+                    location_desc=COALESCE(excluded.location_desc, station_configs.location_desc),
+                    latitude=COALESCE(excluded.latitude, station_configs.latitude),
+                    longitude=COALESCE(excluded.longitude, station_configs.longitude),
+                    source_type=COALESCE(?, station_configs.source_type),
                     updated_at=excluded.updated_at
                 """,
                 (
                     device_id, overflow_level_cm, warning_margin_cm,
-                    hysteresis_cm, recovery_hold_seconds, utc_now().isoformat(),
+                    hysteresis_cm, recovery_hold_seconds,
+                    display_name, location_desc, latitude, longitude, source_type,
+                    utc_now().isoformat(),
+                    source_type,
                 ),
             )
         item = self.get_station_config(device_id)
         assert item is not None
         return item
+
+    def update_station_location(
+        self,
+        device_id: str,
+        *,
+        display_name: str | None,
+        location_desc: str | None,
+        latitude: float | None,
+        longitude: float | None,
+        source_type: str = "real",
+        default_thresholds: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        clean_name = display_name.strip() if display_name and display_name.strip() else None
+        clean_desc = location_desc.strip() if location_desc and location_desc.strip() else None
+        now = utc_now().isoformat()
+        existing = self.get_station_config(device_id)
+        with self.connect() as conn:
+            if existing is None:
+                defaults = default_thresholds or {
+                    "overflow_level_cm": 40.0,
+                    "warning_margin_cm": 10.0,
+                    "hysteresis_cm": 2.0,
+                    "recovery_hold_seconds": 120,
+                }
+                conn.execute(
+                    """
+                    INSERT INTO station_configs (
+                        device_id, overflow_level_cm, warning_margin_cm,
+                        hysteresis_cm, recovery_hold_seconds,
+                        display_name, location_desc, latitude, longitude, source_type,
+                        updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        device_id,
+                        defaults["overflow_level_cm"],
+                        defaults["warning_margin_cm"],
+                        defaults["hysteresis_cm"],
+                        defaults["recovery_hold_seconds"],
+                        clean_name,
+                        clean_desc,
+                        latitude,
+                        longitude,
+                        source_type,
+                        now,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE station_configs
+                    SET display_name = ?,
+                        location_desc = ?,
+                        latitude = ?,
+                        longitude = ?,
+                        source_type = ?,
+                        updated_at = ?
+                    WHERE device_id = ?
+                    """,
+                    (
+                        clean_name,
+                        clean_desc,
+                        latitude,
+                        longitude,
+                        source_type,
+                        now,
+                        device_id,
+                    ),
+                )
+        item = self.get_station_config(device_id)
+        assert item is not None
+        return item
+
+    def list_station_configs_with_last_seen(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT c.*, MAX(t.server_timestamp) AS last_seen_at
+                FROM station_configs c
+                LEFT JOIN telemetry t ON t.device_id = c.device_id
+                GROUP BY c.device_id
+                ORDER BY last_seen_at IS NULL, last_seen_at DESC, c.device_id ASC
+                """
+            ).fetchall()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            parsed = self._station_row(row)
+            if parsed is not None:
+                result.append(parsed)
+        return result
 
     def insert_telemetry(
         self,
@@ -711,3 +842,224 @@ class MiniFloodDatabase:
         with self.connect() as conn:
             rows = conn.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
+
+    @staticmethod
+    def _mask_secret(value: str | None) -> str | None:
+        raw = (value or "").strip()
+        if not raw:
+            return None
+        if len(raw) <= 8:
+            return "•" * len(raw)
+        return f"{raw[:4]}•••{raw[-4:]}"
+
+    def get_notification_channel(self, channel: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT channel, enabled, config_json, updated_at FROM notification_channels WHERE channel = ?",
+                (channel,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            config = json.loads(row["config_json"]) if row["config_json"] else {}
+        except json.JSONDecodeError:
+            config = {}
+        return {
+            "channel": row["channel"],
+            "enabled": bool(row["enabled"]),
+            "config": config if isinstance(config, dict) else {},
+            "updated_at": row["updated_at"],
+        }
+
+    def upsert_notification_channel(
+        self,
+        channel: str,
+        *,
+        enabled: bool,
+        config: dict[str, Any],
+    ) -> dict[str, Any]:
+        now = utc_now().isoformat()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO notification_channels (channel, enabled, config_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(channel) DO UPDATE SET
+                    enabled = excluded.enabled,
+                    config_json = excluded.config_json,
+                    updated_at = excluded.updated_at
+                """,
+                (channel, int(bool(enabled)), json.dumps(config, ensure_ascii=False), now),
+            )
+        saved = self.get_notification_channel(channel)
+        assert saved is not None
+        return saved
+
+    def get_effective_telegram_config(self) -> dict[str, Any]:
+        row = self.get_notification_channel("telegram")
+        env_token = os.getenv("MINI_FLOOD_TELEGRAM_TOKEN", "").strip()
+        env_chat_id = os.getenv("MINI_FLOOD_TELEGRAM_CHAT_ID", "").strip()
+        if row is not None:
+            cfg = row["config"]
+            db_token = str(cfg.get("bot_token") or "").strip()
+            db_chat_id = str(cfg.get("chat_id") or "").strip()
+            token = db_token or env_token
+            chat_id = db_chat_id or env_chat_id
+            source = "db" if (db_token or db_chat_id) else ("env" if (env_token or env_chat_id) else "none")
+            return {
+                "enabled": row["enabled"],
+                "bot_token": token,
+                "chat_id": chat_id,
+                "source": source,
+                "updated_at": row["updated_at"],
+            }
+        source = "env" if (env_token or env_chat_id) else "none"
+        return {
+            "enabled": True,
+            "bot_token": env_token,
+            "chat_id": env_chat_id,
+            "source": source,
+            "updated_at": None,
+        }
+
+    def get_effective_email_config(self) -> dict[str, Any]:
+        row = self.get_notification_channel("email")
+        env_host = os.getenv("MINI_FLOOD_SMTP_HOST", "").strip()
+        env_port = int(os.getenv("MINI_FLOOD_SMTP_PORT", "587"))
+        env_username = os.getenv("MINI_FLOOD_SMTP_USERNAME", "").strip()
+        env_password = os.getenv("MINI_FLOOD_SMTP_PASSWORD", "")
+        env_to = os.getenv("MINI_FLOOD_EMAIL_TO", "").strip()
+        env_from = os.getenv("MINI_FLOOD_EMAIL_FROM", env_username).strip()
+
+        if row is not None:
+            cfg = row["config"]
+            db_host = str(cfg.get("smtp_host") or "").strip()
+            db_port = int(cfg.get("smtp_port") or env_port)
+            db_username = str(cfg.get("smtp_username") or "").strip()
+            db_password = str(cfg.get("smtp_password") or "")
+            db_to = str(cfg.get("email_to") or "").strip()
+            db_from = str(cfg.get("email_from") or "").strip()
+
+            host = db_host or env_host
+            username = db_username or env_username
+            password = db_password or env_password
+            email_to = db_to or env_to
+            email_from = db_from or env_from or username
+            has_db = bool(db_host or db_username or db_password or db_to or db_from)
+            has_env = bool(env_host or env_to)
+            source = "db" if has_db else ("env" if has_env else "none")
+            return {
+                "enabled": row["enabled"],
+                "smtp_host": host,
+                "smtp_port": db_port,
+                "smtp_username": username,
+                "smtp_password": password,
+                "email_from": email_from,
+                "email_to": email_to,
+                "source": source,
+                "updated_at": row["updated_at"],
+            }
+
+        source = "env" if (env_host or env_to) else "none"
+        return {
+            "enabled": True,
+            "smtp_host": env_host,
+            "smtp_port": env_port,
+            "smtp_username": env_username,
+            "smtp_password": env_password,
+            "email_from": env_from,
+            "email_to": env_to,
+            "source": source,
+            "updated_at": None,
+        }
+
+    def get_public_notification_settings(self) -> dict[str, Any]:
+        tg = self.get_effective_telegram_config()
+        em = self.get_effective_email_config()
+        return {
+            "telegram": {
+                "enabled": bool(tg["enabled"]),
+                "token_configured": bool(tg["bot_token"]),
+                "token_masked": self._mask_secret(tg["bot_token"]),
+                "chat_id": tg["chat_id"],
+                "source": tg["source"],
+                "updated_at": tg["updated_at"],
+            },
+            "email": {
+                "enabled": bool(em["enabled"]),
+                "smtp_host": em["smtp_host"],
+                "smtp_port": int(em["smtp_port"]),
+                "smtp_username": em["smtp_username"],
+                "password_configured": bool(em["smtp_password"]),
+                "email_from": em["email_from"],
+                "email_to": em["email_to"],
+                "source": em["source"],
+                "updated_at": em["updated_at"],
+            },
+        }
+
+    def update_notification_settings(
+        self,
+        *,
+        telegram_enabled: bool,
+        telegram_bot_token: str | None = None,
+        clear_telegram_token: bool = False,
+        telegram_chat_id: str | None = None,
+        email_enabled: bool | None = None,
+        smtp_host: str | None = None,
+        smtp_port: int | None = None,
+        smtp_username: str | None = None,
+        smtp_password: str | None = None,
+        clear_smtp_password: bool = False,
+        email_from: str | None = None,
+        email_to: str | None = None,
+    ) -> dict[str, Any]:
+        existing_tg = self.get_notification_channel("telegram")
+        tg_cfg = dict(existing_tg["config"]) if existing_tg else {}
+        if clear_telegram_token:
+            tg_cfg["bot_token"] = ""
+        elif telegram_bot_token is not None and telegram_bot_token.strip():
+            tg_cfg["bot_token"] = telegram_bot_token.strip()
+        if telegram_chat_id is not None:
+            tg_cfg["chat_id"] = telegram_chat_id.strip()
+        self.upsert_notification_channel(
+            "telegram",
+            enabled=telegram_enabled,
+            config=tg_cfg,
+        )
+
+        if any(
+            v is not None
+            for v in (
+                email_enabled,
+                smtp_host,
+                smtp_port,
+                smtp_username,
+                smtp_password,
+                email_from,
+                email_to,
+            )
+        ) or clear_smtp_password:
+            existing_em = self.get_notification_channel("email")
+            em_cfg = dict(existing_em["config"]) if existing_em else {}
+            if smtp_host is not None:
+                em_cfg["smtp_host"] = smtp_host.strip()
+            if smtp_port is not None:
+                em_cfg["smtp_port"] = int(smtp_port)
+            if smtp_username is not None:
+                em_cfg["smtp_username"] = smtp_username.strip()
+            if clear_smtp_password:
+                em_cfg["smtp_password"] = ""
+            elif smtp_password is not None and smtp_password != "":
+                em_cfg["smtp_password"] = smtp_password
+            if email_from is not None:
+                em_cfg["email_from"] = email_from.strip()
+            if email_to is not None:
+                em_cfg["email_to"] = email_to.strip()
+            self.upsert_notification_channel(
+                "email",
+                enabled=bool(email_enabled) if email_enabled is not None else (existing_em["enabled"] if existing_em else True),
+                config=em_cfg,
+            )
+
+        return self.get_public_notification_settings()

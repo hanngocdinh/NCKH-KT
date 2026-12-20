@@ -8,18 +8,26 @@ import {
   fetchBootstrap,
   fetchHealth,
   fetchHistory,
+  fetchMapStations,
+  fetchNotificationSettings,
   fetchSnapshot,
   fetchStationConfig,
   fetchStations,
+  pingTelegram,
   sendTestNotification,
   startExperiment,
   stopExperiment,
+  updateNotificationSettings,
   updateStationConfig,
+  updateStationLocation,
 } from "./client";
 import type {
   HistoryResponse,
+  MapStationsResponse,
+  NotificationSettingsUpdate,
   SnapshotResponse,
   StationConfigUpdate,
+  StationLocationUpdate,
   StoredAuth,
   TelemetryItem,
 } from "./types";
@@ -53,6 +61,20 @@ export function useStations(auth: StoredAuth | null, enabled: boolean) {
     queryFn: () => fetchStations(auth),
     enabled,
     refetchInterval: 15_000,
+    retry: false,
+  });
+}
+
+export function useMapStations(
+  auth: StoredAuth | null,
+  enabled: boolean,
+  fallbackRefreshMs: number | false,
+) {
+  return useQuery({
+    queryKey: ["map-stations", ...getAuthKeyParts(auth)],
+    queryFn: () => fetchMapStations(auth),
+    enabled,
+    refetchInterval: fallbackRefreshMs,
     retry: false,
   });
 }
@@ -109,8 +131,29 @@ export function useUpdateStationConfig(
       updateStationConfig(deviceId, payload, auth),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["stations"] });
+      void queryClient.invalidateQueries({ queryKey: ["map-stations"] });
       void queryClient.invalidateQueries({ queryKey: ["station-config", deviceId] });
       void queryClient.invalidateQueries({ queryKey: ["snapshot", deviceId] });
+    },
+  });
+}
+
+export function useUpdateStationLocation(auth: StoredAuth | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      deviceId,
+      payload,
+    }: {
+      deviceId: string;
+      payload: StationLocationUpdate;
+    }) => updateStationLocation(deviceId, payload, auth),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["stations"] });
+      void queryClient.invalidateQueries({ queryKey: ["map-stations"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["station-config", variables.deviceId],
+      });
     },
   });
 }
@@ -121,6 +164,40 @@ export function useSendTestNotification(
 ) {
   return useMutation({
     mutationFn: () => sendTestNotification(deviceId, auth),
+  });
+}
+
+export function useNotificationSettings(
+  auth: StoredAuth | null,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["notification-settings", ...getAuthKeyParts(auth)],
+    queryFn: () => fetchNotificationSettings(auth),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useUpdateNotificationSettings(auth: StoredAuth | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: NotificationSettingsUpdate) =>
+      updateNotificationSettings(payload, auth),
+    onSuccess: (data) => {
+      queryClient.setQueryData(
+        ["notification-settings", ...getAuthKeyParts(auth)],
+        data,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["notification-settings"] });
+    },
+  });
+}
+
+export function usePingTelegram(auth: StoredAuth | null) {
+  return useMutation({
+    mutationFn: (payload: { bot_token?: string | null; chat_id?: string | null }) =>
+      pingTelegram(payload, auth),
   });
 }
 
@@ -162,13 +239,14 @@ export function useTelemetryStream(
     let pingTimer: number | null = null;
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${protocol}//${window.location.host}/api/v2/stream/ws?device_id=${encodeURIComponent(deviceId)}`;
+    const url = `${protocol}//${window.location.host}/api/v2/stream/ws`;
 
     const handleTelemetryEvent = (event: TelemetryItem) => {
       setStreamState("connected");
       setLastEventAt(Date.now());
 
       if (event.resync_required) {
+        void queryClient.invalidateQueries({ queryKey: ["map-stations"] });
         void queryClient.invalidateQueries({ queryKey: ["snapshot", deviceId] });
         void queryClient.invalidateQueries({ queryKey: ["history", deviceId] });
         return;
@@ -181,6 +259,39 @@ export function useTelemetryStream(
         received_age_seconds: 0,
         stale: false,
       };
+
+      queryClient.setQueryData<MapStationsResponse | undefined>(
+        ["map-stations", ...authParts],
+        (prev) => {
+          if (!prev) return prev;
+          const exists = prev.items.some((s) => s.device_id === event.device_id);
+          if (!exists) {
+            void queryClient.invalidateQueries({ queryKey: ["map-stations"] });
+            return prev;
+          }
+          return {
+            ...prev,
+            server_timestamp: event.server_timestamp ?? new Date().toISOString(),
+            items: prev.items.map((station) => {
+              if (station.device_id !== event.device_id) return station;
+              return {
+                ...station,
+                last_seen_at: event.server_timestamp ?? station.last_seen_at,
+                last_received: enriched,
+                current_inference: event.is_live
+                  ? enriched
+                  : station.current_inference,
+                current_measurement:
+                  event.is_live && event.water_valid
+                    ? enriched
+                    : station.current_measurement,
+              };
+            }),
+          };
+        },
+      );
+
+      if (event.device_id !== deviceId) return;
 
       queryClient.setQueryData<SnapshotResponse | undefined>(
         ["snapshot", deviceId, ...authParts],

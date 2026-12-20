@@ -3,8 +3,16 @@ import { Download, Play, Square } from "lucide-react";
 import { downloadExperimentsCsv } from "../../api/client";
 import { useStartExperiment, useStopExperiment } from "../../api/hooks";
 import type { StoredAuth } from "../../api/types";
+import { SelectField } from "../ui/SelectField";
 
 type ExperimentScenario = "normal" | "warning" | "danger" | "recovery";
+
+const SCENARIO_OPTIONS: ReadonlyArray<{ value: ExperimentScenario; label: string }> = [
+  { value: "normal", label: "Bình thường (normal)" },
+  { value: "warning", label: "Cảnh báo (warning)" },
+  { value: "danger", label: "Nguy hiểm (danger)" },
+  { value: "recovery", label: "Hạ mức (recovery)" },
+];
 
 interface SessionSettingsPanelProps {
   deviceId: string;
@@ -88,7 +96,7 @@ export function SessionSettingsPanel({
 
       <form onSubmit={handleStart} className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className="block space-y-1.5">
+          <label className="flex flex-col gap-1.5">
             <span className="obs-label block">Mã phiên đo (experiment_id)</span>
             <input
               type="text"
@@ -103,19 +111,16 @@ export function SessionSettingsPanel({
             />
           </label>
 
-          <label className="block space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <span className="obs-label block">Nhãn trạng thái kịch bản</span>
-            <select
+            <SelectField
+              ariaLabel="Nhãn trạng thái kịch bản"
               value={scenario}
-              onChange={(e) => setScenario(e.target.value as ExperimentScenario)}
+              onChange={(val) => setScenario(val as ExperimentScenario)}
+              options={SCENARIO_OPTIONS}
               className="h-10 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 text-sm text-obs-primary"
-            >
-              <option value="normal">Bình thường (normal)</option>
-              <option value="warning">Cảnh báo (warning)</option>
-              <option value="danger">Nguy hiểm (danger)</option>
-              <option value="recovery">Hạ mức (recovery)</option>
-            </select>
-          </label>
+            />
+          </div>
         </div>
 
         {feedback && (

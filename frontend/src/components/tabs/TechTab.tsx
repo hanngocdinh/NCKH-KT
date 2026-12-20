@@ -1,35 +1,11 @@
-import { useState } from "react";
-import { Check, Copy } from "lucide-react";
-import type { HealthResponse, SnapshotResponse } from "../../api/types";
+import type { HealthResponse } from "../../api/types";
 import { formatHorizon } from "../../lib/forecast";
 
 interface TechTabProps {
   health: HealthResponse | undefined;
-  snapshot: SnapshotResponse | undefined;
-  forecastIssues: string[];
 }
 
-export function TechTab({ health, snapshot, forecastIssues }: TechTabProps) {
-  const [copied, setCopied] = useState(false);
-
-  const payload = {
-    forecast_validation_issues: forecastIssues,
-    health: health ?? null,
-    snapshot: snapshot ?? null,
-  };
-
-  const jsonText = JSON.stringify(payload, null, 2);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(jsonText);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Ignore clipboard failure.
-    }
-  };
-
+export function TechTab({ health }: TechTabProps) {
   return (
     <div className="space-y-4">
       {health && (
@@ -47,13 +23,13 @@ export function TechTab({ health, snapshot, forecastIssues }: TechTabProps) {
             </div>
           </div>
           <div className="rounded-obs-md border border-obs-border bg-obs-bg p-4">
-            <div className="obs-label">Client SSE / WS</div>
+            <div className="obs-label">Kết nối trực tuyến</div>
             <div className="mt-1.5 font-mono text-xs font-semibold tabular-nums text-obs-primary">
               {health.active_subscribers} đang kết nối
             </div>
           </div>
           <div className="rounded-obs-md border border-obs-border bg-obs-bg p-4">
-            <div className="obs-label">Số bản ghi DB</div>
+            <div className="obs-label">Dữ liệu đã lưu</div>
             <div className="mt-1.5 font-mono text-xs font-semibold tabular-nums text-obs-primary">
               {health.database?.telemetry ?? 0} mẫu ·{" "}
               {health.database?.alert_events ?? 0} cảnh báo
@@ -63,40 +39,10 @@ export function TechTab({ health, snapshot, forecastIssues }: TechTabProps) {
       )}
 
       <div className="rounded-obs-md border border-obs-border bg-obs-bg p-3.5 text-xs text-obs-secondary">
-        <strong className="text-obs-primary">Chất lượng dữ liệu:</strong>{" "}
-        <code className="rounded-obs-sm bg-obs-elevated px-1.5 py-0.5 text-obs-primary">
-          valid
-        </code>{" "}
-        mẫu mới hợp lệ ·{" "}
-        <code className="rounded-obs-sm bg-obs-elevated px-1.5 py-0.5 text-obs-primary">
-          stale
-        </code>{" "}
-        đến muộn (lưu lịch sử) ·{" "}
-        <code className="rounded-obs-sm bg-obs-elevated px-1.5 py-0.5 text-obs-primary">
-          invalid
-        </code>{" "}
-        lỗi thời gian hoặc cảm biến.
-      </div>
-
-      <div className="overflow-hidden rounded-obs-md border border-obs-border">
-        <div className="flex items-center justify-between border-b border-obs-border bg-obs-bg px-4 py-2.5">
-          <span className="obs-label">Snapshot &amp; Diagnostics JSON</span>
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="inline-flex items-center gap-1.5 rounded-obs-sm border border-obs-border bg-obs-elevated px-2.5 py-1 font-mono text-[11px] font-medium text-obs-primary transition-colors hover:border-obs-accent hover:text-obs-accent"
-          >
-            {copied ? (
-              <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-            ) : (
-              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            {copied ? "ĐÃ CHÉP" : "SAO CHÉP"}
-          </button>
-        </div>
-        <pre className="max-h-96 overflow-auto bg-obs-bg p-4 font-mono text-xs leading-relaxed text-obs-primary">
-          {jsonText}
-        </pre>
+        <strong className="text-obs-primary">Trạng thái mẫu đo:</strong>{" "}
+        <span className="font-semibold text-obs-primary">Hợp lệ</span> — mẫu mới đạt chuẩn ·{" "}
+        <span className="font-semibold text-obs-primary">Đã cũ</span> — dữ liệu đến muộn (chỉ lưu lịch sử) ·{" "}
+        <span className="font-semibold text-obs-primary">Lỗi cảm biến</span> — ngoài dải đo hoặc lệch thời gian.
       </div>
     </div>
   );

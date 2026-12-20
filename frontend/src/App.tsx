@@ -6,6 +6,7 @@ import {
   useBootstrap,
   useHealth,
   useHistory,
+  useMapStations,
   useSnapshot,
   useStationConfig,
   useStations,
@@ -14,8 +15,10 @@ import {
 import type { StoredAuth, TelemetryItem } from "./api/types";
 import { LevelChart } from "./components/charts/LevelChart";
 import { KpiGrid } from "./components/kpi/KpiGrid";
-import { Header } from "./components/layout/Header";
+import { Header, type AppView } from "./components/layout/Header";
+import { FloodMapView } from "./components/map/FloodMapView";
 import { SettingsModal, type SettingsSection } from "./components/settings/SettingsModal";
+import { WelcomeView } from "./components/welcome/WelcomeView";
 import { AlertHero } from "./components/status/AlertHero";
 import { QualityBanner } from "./components/status/QualityBanner";
 import { WaterGauge } from "./components/status/WaterGauge";
@@ -23,6 +26,7 @@ import { HistoryTab } from "./components/tabs/HistoryTab";
 import { StationsTab } from "./components/tabs/StationsTab";
 import { TechTab } from "./components/tabs/TechTab";
 import { selectModelForecasts, stationDeviceIds } from "./lib/forecast";
+import { getOperatorStatus } from "./lib/operatorStatus";
 import {
   loadPreferences,
   playAlertTone,
@@ -100,6 +104,22 @@ export function App() {
     useState<SettingsSection>("thresholds");
   const [selectedDeviceId, setSelectedDeviceId] = useState("");
   const [activeTab, setActiveTab] = useState<TabKey>("history");
+  const [activeView, setActiveView] = useState<AppView>(() => {
+    if (window.location.hash === "#station") return "station";
+    if (window.location.hash === "#map") return "map";
+    return "welcome";
+  });
+
+  const handleChangeView = (nextView: AppView) => {
+    setActiveView(nextView);
+    const hash =
+      nextView === "station"
+        ? "#station"
+        : nextView === "map"
+          ? "#map"
+          : "#welcome";
+    window.history.replaceState(null, "", hash);
+  };
 
   useEffect(() => {
     document.documentElement.classList.remove("dark");
@@ -133,6 +153,11 @@ export function App() {
     canQueryProtected,
     fallbackRefreshMs,
   );
+  const mapStationsQuery = useMapStations(
+    auth,
+    canQueryProtected,
+    fallbackRefreshMs,
+  );
   const historyQuery = useHistory(
     activeDeviceId,
     preferences.historyLimit,
@@ -145,8 +170,19 @@ export function App() {
     canQueryProtected,
   );
 
+  const stationNames = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const item of mapStationsQuery.data?.items ?? []) {
+      if (item.display_name && item.display_name.trim()) {
+        map[item.device_id] = item.display_name.trim();
+      }
+    }
+    return map;
+  }, [mapStationsQuery.data]);
+
   const authFailed = [
     stationsQuery.error,
+    mapStationsQuery.error,
     snapshotQuery.error,
     historyQuery.error,
     stationConfigQuery.error,
@@ -183,18 +219,20 @@ export function App() {
     [rawLatest, isStale],
   );
   const measurement = snapshot?.current_measurement ?? null;
+  const operatorStatus = getOperatorStatus(latest);
   const historyRows = historyQuery.data?.items ?? [];
 
   useAlertEscalationSound(
     activeDeviceId,
-    latest?.alert_level ?? null,
+    isStale ? null : latest?.alert_level ?? null,
     preferences.soundAlert,
   );
 
-  const { selected: activeForecasts, issues: forecastIssues } = useMemo(
+  const { selected: activeForecasts } = useMemo(
     () => selectModelForecasts(latest?.inference),
     [latest?.inference],
   );
+  const liveForecasts = isStale ? {} : activeForecasts;
 
   const warningLevelCm =
     stationConfigQuery.data?.warning_level_cm ??
@@ -219,6 +257,7 @@ export function App() {
 
   const handleManualRefresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["stations"] });
+    void queryClient.invalidateQueries({ queryKey: ["map-stations"] });
     void queryClient.invalidateQueries({ queryKey: ["snapshot", activeDeviceId] });
     void queryClient.invalidateQueries({ queryKey: ["history", activeDeviceId] });
     void queryClient.invalidateQueries({ queryKey: ["station-config", activeDeviceId] });
@@ -226,7 +265,10 @@ export function App() {
   };
 
   const isRefreshing =
-    snapshotQuery.isFetching || historyQuery.isFetching || stationsQuery.isFetching;
+    snapshotQuery.isFetching ||
+    historyQuery.isFetching ||
+    stationsQuery.isFetching ||
+    mapStationsQuery.isFetching;
 
   const networkError =
     bootstrapQuery.error ??
@@ -245,22 +287,58 @@ export function App() {
   return (
     <div className="min-h-screen bg-obs-bg text-obs-primary transition-colors">
       <Header
+        activeView={activeView}
+        onChangeView={handleChangeView}
         deviceId={activeDeviceId}
         stations={stationsQuery.data?.items ?? []}
+        stationNames={stationNames}
         onSelectDevice={setSelectedDeviceId}
         onRefresh={handleManualRefresh}
         isRefreshing={isRefreshing}
         streamState={streamState}
         isStale={isStale}
+        hasData={Boolean(latest)}
         hasAuthKey={Boolean(auth?.key || bootstrap?.public_read)}
         onOpenSettings={() => openSettingsAt("thresholds")}
       />
 
+      {activeView === "welcome" ? (
+        <WelcomeView
+          deviceId={activeDeviceId}
+          stationDisplayName={stationNames[activeDeviceId]}
+          stations={mapStationsQuery.data?.items ?? []}
+          liveMaxAgeSeconds={
+            bootstrap?.live_max_age_seconds ?? DEFAULT_LIVE_MAX_AGE_SECONDS
+          }
+          latest={latest}
+          measurement={measurement}
+          operatorStatus={operatorStatus}
+          forecasts={liveForecasts}
+          warningLevelCm={warningLevelCm}
+          overflowLevelCm={overflowLevelCm}
+          runtimeMode={bootstrap?.runtime_mode ?? "demo"}
+          onOpenMap={() => handleChangeView("map")}
+          onOpenStationDetail={() => handleChangeView("station")}
+        />
+      ) : activeView === "map" ? (
+        <FloodMapView
+          stations={mapStationsQuery.data?.items ?? []}
+          activeDeviceId={activeDeviceId}
+          liveMaxAgeSeconds={
+            bootstrap?.live_max_age_seconds ?? DEFAULT_LIVE_MAX_AGE_SECONDS
+          }
+          runtimeMode={bootstrap?.runtime_mode ?? "demo"}
+          onSelectStation={setSelectedDeviceId}
+          onOpenStationDetail={(deviceId) => {
+            setSelectedDeviceId(deviceId);
+            handleChangeView("station");
+          }}
+        />
+      ) : (
       <main className="mx-auto max-w-7xl space-y-3.5 px-4 py-4 sm:px-6">
         {networkError && (
           <div className="rounded-obs-md border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-700">
-            Không thể kết nối tới backend API:{" "}
-            <span className="font-mono">{networkError.message}</span>
+            Không thể cập nhật dữ liệu. Kiểm tra kết nối tới hệ thống rồi bấm Làm mới.
           </div>
         )}
 
@@ -273,6 +351,7 @@ export function App() {
           <div className="lg:col-span-7">
             <AlertHero
               latest={latest}
+              status={operatorStatus}
               modelReady={
                 snapshot?.model_ready ?? healthQuery.data?.model_ready ?? false
               }
@@ -283,6 +362,7 @@ export function App() {
               currentLevelCm={measurement?.water_level_cm ?? null}
               warningLevelCm={warningLevelCm}
               overflowLevelCm={overflowLevelCm}
+              isStale={isStale}
               onEditThresholds={() => openSettingsAt("thresholds")}
             />
           </div>
@@ -294,7 +374,8 @@ export function App() {
           rainValid={Boolean(latest?.rain_valid)}
           warningLevelCm={warningLevelCm}
           overflowLevelCm={overflowLevelCm}
-          forecasts={activeForecasts}
+          forecasts={liveForecasts}
+          isStale={isStale}
           modelReady={snapshot?.model_ready ?? healthQuery.data?.model_ready ?? false}
           inferenceStatus={latest?.inference?.status}
         />
@@ -302,7 +383,7 @@ export function App() {
         <LevelChart
           key={activeDeviceId}
           rows={historyRows}
-          activeForecasts={activeForecasts}
+          activeForecasts={liveForecasts}
           warningLevelCm={warningLevelCm}
           overflowLevelCm={overflowLevelCm}
           defaultRange={preferences.defaultChartRange}
@@ -355,16 +436,11 @@ export function App() {
                 }}
               />
             )}
-            {activeTab === "tech" && (
-              <TechTab
-                health={healthQuery.data}
-                snapshot={snapshot}
-                forecastIssues={forecastIssues}
-              />
-            )}
+            {activeTab === "tech" && <TechTab health={healthQuery.data} />}
           </div>
         </section>
       </main>
+      )}
 
       <SettingsModal
         open={effectiveSettingsOpen}
@@ -373,6 +449,7 @@ export function App() {
         onChangeSection={setSettingsSection}
         onClose={() => setSettingsOpen(false)}
         deviceId={activeDeviceId}
+        stations={mapStationsQuery.data?.items ?? []}
         stationConfig={stationConfigQuery.data}
         preferences={preferences}
         onUpdatePreferences={setPreferences}

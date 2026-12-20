@@ -8,6 +8,7 @@ import {
   stationDeviceIds,
 } from "../forecast";
 import { sensorValidity, validateStationConfig } from "../validity";
+import { getOperatorStatus } from "../operatorStatus";
 
 describe("dashboardView helpers", () => {
   it("uses API devices and falls back safely", () => {
@@ -163,5 +164,23 @@ describe("sensorValidity and station config validation", () => {
     expect(option.series[0].data).toHaveLength(1);
     expect(option.series[1].data).toHaveLength(2);
     expect(option.series[2].name).toBe("Dự báo +15 giây");
+  });
+});
+
+describe("operator status", () => {
+  const sample = {
+    device_id: "s1", timestamp: "2026-12-07T10:00:00Z",
+    water_level_cm: 22, rain_rate_mmh: 0, quality_status: "valid",
+  };
+
+  it("does not present an old safe sample as current safety", () => {
+    expect(getOperatorStatus({ ...sample, alert_level: 0, stale: true }).state).toBe("stale");
+    expect(getOperatorStatus({ ...sample, alert_level: 2, stale: true }).state).toBe("stale");
+  });
+
+  it("distinguishes missing evaluation from a safe evaluation", () => {
+    expect(getOperatorStatus(null).state).toBe("waiting");
+    expect(getOperatorStatus({ ...sample, alert_level: null }).state).toBe("unknown");
+    expect(getOperatorStatus({ ...sample, alert_level: 0 }).state).toBe("normal");
   });
 });

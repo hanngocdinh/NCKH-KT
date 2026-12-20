@@ -11,19 +11,19 @@ import { sensorValidity } from "../../lib/validity";
 type PointTuple = [number, number];
 
 const CHART_PALETTE = {
-  accent: "#7C3AED",
-  areaFill: "rgba(124, 58, 237, 0.08)",
-  rainFill: "rgba(104, 98, 120, 0.32)",
-  primaryText: "#161321",
-  secondaryText: "#686278",
+  accent: "#0866FF",
+  areaFill: "rgba(8, 102, 255, 0.08)",
+  rainFill: "rgba(96, 103, 112, 0.3)",
+  primaryText: "#1C2B33",
+  secondaryText: "#606770",
   tooltipBg: "#FFFFFF",
-  tooltipBorder: "rgba(104, 98, 120, 0.25)",
-  splitLine: "rgba(104, 98, 120, 0.14)",
+  tooltipBorder: "rgba(96, 103, 112, 0.24)",
+  splitLine: "rgba(96, 103, 112, 0.14)",
   warningLine: "#D97706",
   warningLabel: "#B45309",
   dangerLine: "#DC2626",
   dangerLabel: "#B91C1C",
-  forecastShades: ["#161321", "#6D28D9", "#686278"],
+  forecastShades: ["#1C2B33", "#0866FF", "#606770"],
 } as const;
 
 const MAX_VISIBLE_SYMBOLS = 40;

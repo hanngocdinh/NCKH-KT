@@ -2,9 +2,13 @@ import type {
   BootstrapInfo,
   HealthResponse,
   HistoryResponse,
+  MapStationsResponse,
+  NotificationSettingsResponse,
+  NotificationSettingsUpdate,
   SnapshotResponse,
   StationConfig,
   StationConfigUpdate,
+  StationLocationUpdate,
   StationsResponse,
   StoredAuth,
 } from "./types";
@@ -107,6 +111,27 @@ export function fetchStations(auth: StoredAuth | null): Promise<StationsResponse
   return requestJson<StationsResponse>("/stations", {}, auth);
 }
 
+export function fetchMapStations(
+  auth: StoredAuth | null,
+): Promise<MapStationsResponse> {
+  return requestJson<MapStationsResponse>("/map/stations", {}, auth);
+}
+
+export function updateStationLocation(
+  deviceId: string,
+  payload: StationLocationUpdate,
+  auth: StoredAuth | null,
+): Promise<StationConfig> {
+  return requestJson<StationConfig>(
+    `/stations/${encodeURIComponent(deviceId)}/location`,
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    },
+    auth,
+  );
+}
+
 export function fetchSnapshot(
   deviceId: string,
   auth: StoredAuth | null,
@@ -170,6 +195,40 @@ export function sendTestNotification(
   return requestJson<{ queued: boolean; alert_id: number | null }>(
     `/notifications/test?device_id=${encodeURIComponent(deviceId)}`,
     { method: "POST" },
+    auth,
+  );
+}
+
+export function fetchNotificationSettings(
+  auth: StoredAuth | null,
+): Promise<NotificationSettingsResponse> {
+  return requestJson<NotificationSettingsResponse>("/notifications/config", {}, auth);
+}
+
+export function updateNotificationSettings(
+  payload: NotificationSettingsUpdate,
+  auth: StoredAuth | null,
+): Promise<NotificationSettingsResponse> {
+  return requestJson<NotificationSettingsResponse>(
+    "/notifications/config",
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    },
+    auth,
+  );
+}
+
+export function pingTelegram(
+  payload: { bot_token?: string | null; chat_id?: string | null },
+  auth: StoredAuth | null,
+): Promise<{ ok: boolean; detail: string }> {
+  return requestJson<{ ok: boolean; detail: string }>(
+    "/notifications/telegram/ping",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
     auth,
   );
 }
