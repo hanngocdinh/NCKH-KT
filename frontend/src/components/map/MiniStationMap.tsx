@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM } from "../../lib/mapDefaults";
 import type { OperatorState } from "../../lib/operatorStatus";
 
 export interface MiniMapPin {
@@ -15,8 +16,6 @@ interface MiniStationMapProps {
   pins: MiniMapPin[];
   onOpenFullMap: () => void;
 }
-
-const DEFAULT_CENTER: [number, number] = [10.7769, 106.7009];
 
 const PIN_COLORS: Record<OperatorState, string> = {
   danger: "#DC2626",
@@ -37,8 +36,8 @@ export function MiniStationMap({ pins, onOpenFullMap }: MiniStationMapProps) {
     if (!container || mapRef.current) return;
 
     const map = L.map(container, {
-      center: DEFAULT_CENTER,
-      zoom: 13,
+      center: DEFAULT_MAP_CENTER,
+      zoom: DEFAULT_MAP_ZOOM,
       zoomControl: false,
       dragging: false,
       scrollWheelZoom: false,
@@ -117,8 +116,8 @@ export function MiniStationMap({ pins, onOpenFullMap }: MiniStationMapProps) {
         className="h-full w-full"
       />
       {pins.length === 0 && (
-        <div className="absolute inset-x-4 top-4 z-10 rounded-obs-md border border-obs-border bg-obs-surface/95 px-3 py-2 text-xs text-obs-secondary shadow-sm">
-          Chưa có trạm nào được gán toạ độ. Vào Cài đặt → Vị trí trạm để cấu hình.
+        <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-obs-md border border-obs-border bg-obs-surface/95 px-3 py-1.5 text-xs font-medium text-obs-secondary shadow-sm backdrop-blur-xs">
+          Khu vực Đà Nẵng – Hội An · Nhấn để mở bản đồ đầy đủ &amp; định vị GPS
         </div>
       )}
       <button

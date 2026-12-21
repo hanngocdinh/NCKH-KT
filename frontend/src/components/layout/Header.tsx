@@ -4,14 +4,18 @@ import {
   Check,
   ChevronDown,
   House,
+  LogIn,
+  LogOut,
   Map as MapIcon,
   Plus,
   RefreshCw,
   Settings,
+  UserRound,
   Waves,
 } from "lucide-react";
 import type { StreamState } from "../../api/hooks";
 import type { StationSummary } from "../../api/types";
+import type { AuthUser } from "../../lib/userAuth";
 
 export type AppView = "welcome" | "map" | "station";
 
@@ -28,6 +32,9 @@ interface HeaderProps {
   isStale: boolean;
   hasData: boolean;
   hasAuthKey: boolean;
+  currentUser: AuthUser | null;
+  onOpenAuth: () => void;
+  onLogout: () => void;
   onOpenSettings: () => void;
 }
 
@@ -63,6 +70,9 @@ export function Header({
   isStale,
   hasData,
   hasAuthKey,
+  currentUser,
+  onOpenAuth,
+  onLogout,
   onOpenSettings,
 }: HeaderProps) {
   const [customMode, setCustomMode] = useState(false);
@@ -100,20 +110,22 @@ export function Header({
     ? `${stationNames[deviceId]} (${deviceId})`
     : deviceId;
 
+  const isAdmin = currentUser?.role === "admin";
+
   return (
     <header className="sticky top-0 z-30 border-b border-obs-border bg-obs-surface/95 backdrop-blur-xs">
-      <div className="mx-auto flex h-14 w-full items-center justify-between gap-3 px-3 sm:px-5 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-6">
+      <div className="mx-auto flex h-14 w-full items-center justify-between gap-2 px-3 sm:px-5 xl:grid xl:grid-cols-[1fr_auto_1fr] xl:px-6">
         {/* Left: Brand */}
-        <div className="flex min-w-0 items-center justify-self-start">
+        <div className="flex min-w-0 shrink-0 items-center justify-self-start">
           <button
             type="button"
             onClick={() => onChangeView("welcome")}
-            className="flex items-center gap-2.5 rounded-obs-md py-1 pr-1.5 text-left transition-opacity hover:opacity-85"
+            className="flex items-center gap-2 rounded-obs-md py-1 pr-1.5 text-left transition-opacity hover:opacity-85"
           >
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-obs-md bg-obs-accent-subtle text-obs-accent">
               <Waves className="h-4 w-4" aria-hidden="true" />
             </span>
-            <h1 className="hidden whitespace-nowrap text-sm font-bold tracking-tight text-obs-primary sm:block sm:text-[15px]">
+            <h1 className="hidden whitespace-nowrap text-sm font-bold tracking-tight text-obs-primary md:block sm:text-[15px]">
               Theo dõi mực nước
             </h1>
           </button>
@@ -294,20 +306,54 @@ export function Header({
             />
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-obs-md bg-obs-accent px-3.5 text-xs font-semibold text-obs-on-accent transition-opacity hover:opacity-90"
-          >
-            <Settings className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Cài đặt</span>
-            {!hasAuthKey && (
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full bg-obs-on-accent"
-                title="Chưa nhập khoá API"
-              />
-            )}
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-obs-md border border-obs-border bg-obs-bg px-3 text-xs font-semibold text-obs-primary transition-colors hover:border-obs-accent hover:text-obs-accent"
+            >
+              <Settings className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Cài đặt</span>
+              {!hasAuthKey && (
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-obs-accent"
+                  title="Chưa nhập khoá API"
+                />
+              )}
+            </button>
+          )}
+
+          {currentUser ? (
+            <div className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-obs-md border border-obs-border bg-obs-bg pl-2.5 pr-1 text-xs">
+              <UserRound className="h-3.5 w-3.5 shrink-0 text-obs-accent" aria-hidden="true" />
+              <span className="hidden max-w-24 truncate font-semibold text-obs-primary sm:inline">
+                {currentUser.display_name || currentUser.username}
+              </span>
+              {isAdmin && (
+                <span className="hidden rounded bg-obs-accent-subtle px-1.5 py-0.5 text-[10px] font-bold text-obs-accent md:inline">
+                  Admin
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={onLogout}
+                aria-label="Đăng xuất"
+                title="Đăng xuất"
+                className="flex h-7 w-7 items-center justify-center rounded-[6px] text-obs-secondary transition-colors hover:bg-obs-surface hover:text-red-600"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-obs-md bg-obs-accent px-3.5 text-xs font-semibold text-obs-on-accent transition-opacity hover:opacity-90"
+            >
+              <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Đăng nhập</span>
+            </button>
+          )}
         </div>
       </div>
     </header>

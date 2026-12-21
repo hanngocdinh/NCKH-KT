@@ -15,6 +15,8 @@ import {
   Loader2,
   LocateFixed,
   MapPin,
+  Minus,
+  Plus,
   Radio,
   Search,
   Sparkles,
@@ -24,17 +26,16 @@ import {
 import type { MapStationItem, TelemetryItem } from "../../api/types";
 import { selectModelForecasts, type ValidatedForecast } from "../../lib/forecast";
 import { geocodePlaces } from "../../lib/geocoding";
+import {
+  DEFAULT_MAP_CENTER,
+  DEFAULT_MAP_ZOOM,
+  type SavedUserLocation,
+} from "../../lib/mapDefaults";
 import { getOperatorStatus, type OperatorState } from "../../lib/operatorStatus";
 import { useNowMs } from "../../lib/useNowMs";
 
 type MapMetricMode = "water" | "rain" | "forecast";
 type BaseLayerKey = "street" | "satellite";
-
-interface UserGpsLocation {
-  lat: number;
-  lng: number;
-  accuracyMeters: number;
-}
 
 interface SearchPlaceItem {
   id: string;
@@ -69,12 +70,14 @@ interface FloodMapViewProps {
   activeDeviceId: string;
   liveMaxAgeSeconds: number;
   runtimeMode: "real" | "demo";
+  userLocation: SavedUserLocation | null;
+  onChangeUserLocation: (next: SavedUserLocation | null) => void;
+  showDemoStations: boolean;
+  onToggleDemoStations: (next: boolean) => void;
   onSelectStation: (deviceId: string) => void;
   onOpenStationDetail: (deviceId: string) => void;
 }
 
-const DEFAULT_MAP_CENTER: [number, number] = [10.7769, 106.7009];
-const DEFAULT_MAP_ZOOM = 14;
 const STATION_RADIUS_METERS = 350;
 
 const TILE_CONFIGS: Record<
@@ -391,6 +394,10 @@ export function FloodMapView({
   stations,
   activeDeviceId,
   liveMaxAgeSeconds,
+  userLocation,
+  onChangeUserLocation,
+  showDemoStations,
+  onToggleDemoStations,
   onSelectStation,
   onOpenStationDetail,
 }: FloodMapViewProps) {
@@ -404,20 +411,22 @@ export function FloodMapView({
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const skipNextGeocodeRef = useRef(false);
-  const initialCenteredRef = useRef(false);
+  const initialCenteredRef = useRef(Boolean(userLocation));
 
   const [metricMode, setMetricMode] = useState<MapMetricMode>("water");
   const [baseLayer, setBaseLayer] = useState<BaseLayerKey>("street");
-  const [showDemoStations, setShowDemoStations] = useState(false);
-  const [listCollapsed, setListCollapsed] = useState(false);
+  const [listCollapsed, setListCollapsed] = useState(
+    () => typeof window !== "undefined" && window.innerWidth < 768,
+  );
   const [focusedId, setFocusedId] = useState<string>(activeDeviceId);
 
-  const [userGps, setUserGps] = useState<UserGpsLocation | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [mapNotice, setMapNotice] = useState<string | null>(null);
   const [tileOffline, setTileOffline] = useState(false);
 
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(
+    () => (userLocation?.source === "search" ? userLocation.label ?? "" : ""),
+  );
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -426,7 +435,17 @@ export function FloodMapView({
     lat: number;
     lng: number;
     label: string;
-  } | null>(null);
+  } | null>(() =>
+    userLocation?.source === "search"
+      ? {
+          lat: userLocation.lat,
+          lng: userLocation.lng,
+          label: userLocation.label || "Vị trí đã chọn",
+        }
+      : null,
+  );
+
+  const userGps = userLocation?.source === "gps" ? userLocation : null;
 
   useEffect(() => {
     setFocusedId(activeDeviceId);
@@ -470,7 +489,7 @@ export function FloodMapView({
   }, [stations, liveMaxAgeSeconds, nowMs]);
 
   const demoAnchor = useMemo<[number, number]>(() => {
-    if (userGps) return [userGps.lat, userGps.lng];
+    if (userLocation) return [userLocation.lat, userLocation.lng];
     const firstPinned = realStations.find(
       (s) => s.latitude !== null && s.longitude !== null,
     );
@@ -478,7 +497,7 @@ export function FloodMapView({
       return [firstPinned.latitude, firstPinned.longitude];
     }
     return DEFAULT_MAP_CENTER;
-  }, [userGps, realStations]);
+  }, [userLocation, realStations]);
 
   const allStations = useMemo<ResolvedMapStation[]>(() => {
     if (!showDemoStations) return realStations;
@@ -508,17 +527,21 @@ export function FloodMapView({
     return { total: allStations.length, normal, alert, inactive };
   }, [allStations]);
 
-  // Initialize Leaflet map once
+  // Initialize Leaflet map once — automatically restore user's area if already provided
   useEffect(() => {
     const container = mapContainerRef.current;
     if (!container || mapRef.current) return;
 
+    const initialCenter: [number, number] = userLocation
+      ? [userLocation.lat, userLocation.lng]
+      : DEFAULT_MAP_CENTER;
+    const initialZoom = userLocation ? 14 : DEFAULT_MAP_ZOOM;
+
     const map = L.map(container, {
-      center: DEFAULT_MAP_CENTER,
-      zoom: DEFAULT_MAP_ZOOM,
+      center: initialCenter,
+      zoom: initialZoom,
       zoomControl: false,
     });
-    L.control.zoom({ position: "bottomright" }).addTo(map);
 
     markersLayerRef.current = L.layerGroup().addTo(map);
     gpsLayerRef.current = L.layerGroup().addTo(map);
@@ -804,6 +827,14 @@ export function FloodMapView({
     }
 
     setSearchedPin({ lat: item.lat, lng: item.lng, label: item.title });
+    onChangeUserLocation({
+      lat: item.lat,
+      lng: item.lng,
+      accuracyMeters: 100,
+      source: "search",
+      label: item.title,
+      updatedAt: new Date().toISOString(),
+    });
     mapRef.current?.flyTo([item.lat, item.lng], 15, { duration: 0.85 });
   };
 
@@ -831,9 +862,16 @@ export function FloodMapView({
         const lat = Number(pos.coords.latitude.toFixed(6));
         const lng = Number(pos.coords.longitude.toFixed(6));
         const accuracyMeters = Math.round(pos.coords.accuracy || 25);
-        setUserGps({ lat, lng, accuracyMeters });
+        setSearchedPin(null);
+        onChangeUserLocation({
+          lat,
+          lng,
+          accuracyMeters,
+          source: "gps",
+          updatedAt: new Date().toISOString(),
+        });
         initialCenteredRef.current = true;
-        mapRef.current?.flyTo([lat, lng], 16, { duration: 0.85 });
+        mapRef.current?.flyTo([lat, lng], 15, { duration: 0.85 });
       },
       (err) => {
         setGpsLoading(false);
@@ -872,8 +910,8 @@ export function FloodMapView({
         className="h-full w-full"
       />
 
-      {/* Top-Center (Desktop) / Bottom-Left (Mobile) Location Search Bar + Contextual Notices */}
-      <div className="pointer-events-none absolute right-14 bottom-3 left-3 z-30 flex flex-col items-center gap-2 md:top-3 md:right-[11rem] md:bottom-auto md:left-[19rem]">
+      {/* Top-Center Location Search Bar + Contextual Notices */}
+      <div className="pointer-events-none absolute top-3 right-3 left-3 z-30 flex flex-col items-center gap-2 md:right-[19rem] md:left-[19rem]">
         <div ref={searchBoxRef} className="pointer-events-auto relative w-full max-w-md">
           <form
             onSubmit={handleSearchSubmit}
@@ -888,7 +926,7 @@ export function FloodMapView({
                 setSearchQuery(e.target.value);
                 setSearchOpen(true);
               }}
-              placeholder="Tìm vị trí, đường, quận/huyện hoặc toạ độ..."
+              placeholder="Tìm vị trí (vd: Cầu Rồng, Hội An, hoặc toạ độ)..."
               aria-label="Tìm kiếm vị trí trên bản đồ"
               className="w-full bg-transparent text-xs text-obs-primary placeholder:text-obs-secondary/80 focus:outline-none"
             />
@@ -904,6 +942,9 @@ export function FloodMapView({
                   setRemotePlaces([]);
                   setSearchError(null);
                   setSearchedPin(null);
+                  if (userLocation?.source === "search") {
+                    onChangeUserLocation(null);
+                  }
                   setSearchOpen(false);
                 }}
                 className="rounded-obs-sm p-0.5 text-obs-secondary hover:bg-obs-elevated hover:text-obs-primary"
@@ -984,7 +1025,7 @@ export function FloodMapView({
       {/* Top-Left Floating Network Summary & Station List */}
       <aside
         aria-label="Tổng quan mạng lưới trạm"
-        className="absolute top-3 left-3 z-20 w-72 max-w-[calc(100vw-5.5rem)] rounded-obs-lg border border-obs-border bg-obs-surface/95 shadow-lg backdrop-blur-xs"
+        className="absolute top-16 left-3 z-20 w-72 max-w-[calc(100vw-1.5rem)] rounded-obs-lg border border-obs-border bg-obs-surface/95 shadow-lg backdrop-blur-xs md:top-3"
       >
         <div className="flex items-center justify-between border-b border-obs-border px-3 py-2">
           <div className="flex items-center gap-1.5">
@@ -1122,7 +1163,7 @@ export function FloodMapView({
                 type="button"
                 role="switch"
                 aria-checked={showDemoStations}
-                onClick={() => setShowDemoStations((v) => !v)}
+                onClick={() => onToggleDemoStations(!showDemoStations)}
                 className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
                   showDemoStations
                     ? "bg-obs-accent text-obs-on-accent"
@@ -1136,65 +1177,47 @@ export function FloodMapView({
         )}
       </aside>
 
-      {/* Right-Side Aligned Floating Controls */}
-      <div className="absolute top-3 right-3 z-20 flex w-40 flex-col gap-2">
-        {/* User GPS Action */}
-        <div className="rounded-obs-md border border-obs-border bg-obs-surface/95 p-1 shadow-md backdrop-blur-xs">
-          <button
-            type="button"
-            onClick={requestUserGps}
-            disabled={gpsLoading}
-            title="Định vị GPS của bạn trên bản đồ địa phương"
-            className="flex h-8 w-full items-center justify-center gap-1.5 rounded-obs-sm px-2.5 text-xs font-semibold text-obs-primary transition-colors hover:bg-obs-elevated disabled:opacity-50"
-          >
-            <LocateFixed
-              className={`h-3.5 w-3.5 shrink-0 text-obs-accent ${gpsLoading ? "animate-spin" : ""}`}
-              aria-hidden="true"
-            />
-            <span className="truncate">
-              {gpsLoading ? "Đang định vị..." : "Vị trí của tôi"}
-            </span>
-          </button>
-        </div>
+      {/* Top-Right Compact Metric Switcher */}
+      <div
+        role="group"
+        aria-label="Số liệu hiển thị trên pin bản đồ"
+        className="absolute top-16 right-3 z-20 hidden items-center gap-0.5 rounded-obs-md border border-obs-border bg-obs-surface/95 p-1 shadow-md backdrop-blur-xs md:top-3 md:inline-flex"
+      >
+        {(
+          [
+            { key: "water", label: "Mực nước", Icon: Waves },
+            { key: "rain", label: "Lượng mưa", Icon: CloudRain },
+            { key: "forecast", label: "Dự báo AI", Icon: Sparkles },
+          ] as const
+        ).map(({ key, label, Icon }) => {
+          const active = metricMode === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setMetricMode(key)}
+              className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-obs-sm px-2.5 text-xs font-semibold transition-colors ${
+                active
+                  ? "bg-obs-accent text-obs-on-accent"
+                  : "text-obs-secondary hover:bg-obs-elevated hover:text-obs-primary"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </div>
 
-        {/* Metric Switcher Pills */}
-        <div
-          role="group"
-          aria-label="Số liệu hiển thị trên pin bản đồ"
-          className="flex flex-col gap-1 rounded-obs-md border border-obs-border bg-obs-surface/95 p-1 shadow-md backdrop-blur-xs"
-        >
-          {(
-            [
-              { key: "water", label: "Mực nước", Icon: Waves },
-              { key: "rain", label: "Lượng mưa", Icon: CloudRain },
-              { key: "forecast", label: "Dự báo AI", Icon: Sparkles },
-            ] as const
-          ).map(({ key, label, Icon }) => {
-            const active = metricMode === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setMetricMode(key)}
-                className={`flex h-7 w-full items-center gap-2 rounded-obs-sm px-2.5 text-xs font-semibold transition-colors ${
-                  active
-                    ? "bg-obs-accent text-obs-on-accent"
-                    : "text-obs-secondary hover:bg-obs-elevated hover:text-obs-primary"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Basemap Switcher (Street / Satellite) */}
+      {/* Bottom-Right Essential Map Controls: Basemap + GPS Locate + Zoom */}
+      <div className="absolute right-3 bottom-9 z-20 flex items-end gap-2">
+        {/* Compact Basemap Switcher */}
         <div
           role="group"
           aria-label="Lớp nền bản đồ"
-          className="grid grid-cols-2 gap-1 rounded-obs-md border border-obs-border bg-obs-surface/95 p-1 shadow-md backdrop-blur-xs"
+          className="inline-flex h-10 items-center gap-0.5 rounded-obs-md border border-obs-border bg-obs-surface/95 p-1 shadow-md backdrop-blur-xs"
         >
+          <Layers className="mx-1.5 h-3.5 w-3.5 shrink-0 text-obs-secondary" aria-hidden="true" />
           {(
             [
               { key: "street", label: "Bản đồ" },
@@ -1205,23 +1228,70 @@ export function FloodMapView({
               key={item.key}
               type="button"
               onClick={() => setBaseLayer(item.key)}
-              className={`inline-flex h-7 items-center justify-center gap-1 whitespace-nowrap rounded-obs-sm px-2 text-[11px] font-semibold transition-colors ${
+              className={`inline-flex h-8 items-center justify-center whitespace-nowrap rounded-obs-sm px-2.5 text-xs font-semibold transition-colors ${
                 baseLayer === item.key
                   ? "bg-obs-elevated text-obs-accent"
                   : "text-obs-secondary hover:text-obs-primary"
               }`}
             >
-              {item.key === "street" && (
-                <Layers className="hidden h-3 w-3 shrink-0" aria-hidden="true" />
-              )}
-              <span>{item.label}</span>
+              {item.label}
             </button>
           ))}
+        </div>
+
+        {/* Vertical GPS + Zoom Stack (Google Maps / Windy Ergonomics) */}
+        <div className="flex flex-col items-center gap-2">
+          <button
+            type="button"
+            onClick={requestUserGps}
+            disabled={gpsLoading}
+            aria-label="Vị trí của tôi"
+            title={
+              userGps
+                ? "Đưa bản đồ về vị trí GPS của bạn"
+                : "Định vị GPS vị trí của bạn"
+            }
+            className={`flex h-10 w-10 items-center justify-center rounded-obs-md border shadow-md backdrop-blur-xs transition-colors disabled:opacity-50 ${
+              userGps
+                ? "border-obs-accent bg-obs-accent text-obs-on-accent hover:opacity-90"
+                : "border-obs-border bg-obs-surface/95 text-obs-primary hover:border-obs-accent hover:text-obs-accent"
+            }`}
+          >
+            <LocateFixed
+              className={`h-4 w-4 ${gpsLoading ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+          </button>
+
+          <div
+            role="group"
+            aria-label="Phóng to hoặc thu nhỏ bản đồ"
+            className="flex flex-col overflow-hidden rounded-obs-md border border-obs-border bg-obs-surface/95 shadow-md backdrop-blur-xs"
+          >
+            <button
+              type="button"
+              aria-label="Phóng to bản đồ"
+              title="Phóng to"
+              onClick={() => mapRef.current?.zoomIn()}
+              className="flex h-9 w-10 items-center justify-center border-b border-obs-border text-obs-primary transition-colors hover:bg-obs-elevated hover:text-obs-accent"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Thu nhỏ bản đồ"
+              title="Thu nhỏ"
+              onClick={() => mapRef.current?.zoomOut()}
+              className="flex h-9 w-10 items-center justify-center text-obs-primary transition-colors hover:bg-obs-elevated hover:text-obs-accent"
+            >
+              <Minus className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Bottom-Left Compact Legend Bar */}
-      <div className="pointer-events-auto absolute bottom-3 left-3 z-20 hidden items-center gap-3.5 rounded-obs-md border border-obs-border bg-obs-surface/95 px-3 py-1.5 text-[11px] shadow-md backdrop-blur-xs md:flex">
+      <div className="pointer-events-auto absolute bottom-3 left-3 z-20 hidden items-center gap-3.5 rounded-obs-md border border-obs-border bg-obs-surface/95 px-3 py-1.5 text-[11px] shadow-md backdrop-blur-xs sm:flex">
         <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
           Trong ngưỡng

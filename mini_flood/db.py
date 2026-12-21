@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import sqlite3
 import threading
 import uuid
@@ -108,6 +111,22 @@ CREATE TABLE IF NOT EXISTS notification_channels (
     enabled INTEGER NOT NULL DEFAULT 1,
     config_json TEXT NOT NULL DEFAULT '{}',
     updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user',
+    password_salt TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    token TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 """
 
@@ -274,6 +293,7 @@ class MiniFloodDatabase:
         with self.connect() as conn:
             conn.executescript(SCHEMA)
         self._migrate_v3_columns()
+        self._ensure_default_admin()
         if self.default_station:
             self.create_station_config_if_missing(**self.default_station)
 
@@ -1063,3 +1083,227 @@ class MiniFloodDatabase:
             )
 
         return self.get_public_notification_settings()
+
+    PASSWORD_HASH_ITERATIONS = 120_000
+    SESSION_TTL_HOURS = 24 * 7
+
+    @classmethod
+    def _hash_password(cls, password: str, salt_hex: str | None = None) -> tuple[str, str]:
+        salt = salt_hex or secrets.token_hex(16)
+        dk = hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode("utf-8"),
+            bytes.fromhex(salt),
+            cls.PASSWORD_HASH_ITERATIONS,
+        )
+        return salt, dk.hex()
+
+    @classmethod
+    def _verify_password(cls, password: str, salt_hex: str, expected_hash: str) -> bool:
+        _, actual = cls._hash_password(password, salt_hex)
+        return hmac.compare_digest(actual, expected_hash)
+
+    @staticmethod
+    def _count_admins(conn: sqlite3.Connection) -> int:
+        row = conn.execute("SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin'").fetchone()
+        return int(row["cnt"]) if row else 0
+
+    def _ensure_default_admin(self) -> None:
+        with self.connect() as conn:
+            if self._count_admins(conn) > 0:
+                return
+            default_user = os.getenv("MINI_FLOOD_ADMIN_USER", "admin").strip() or "admin"
+            default_pass = os.getenv("MINI_FLOOD_ADMIN_PASSWORD", "admin123")
+            salt, pw_hash = self._hash_password(default_pass)
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO users (
+                    username, display_name, role, password_salt, password_hash, created_at
+                ) VALUES (?, ?, 'admin', ?, ?, ?)
+                """,
+                (default_user, "Quản trị viên", salt, pw_hash, utc_now().isoformat()),
+            )
+
+    def authenticate_user(self, username: str, password: str) -> dict[str, Any] | None:
+        normalized = username.strip().lower()
+        if not normalized or not password:
+            return None
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, username, display_name, role, password_salt, password_hash, created_at
+                FROM users
+                WHERE lower(username) = ?
+                """,
+                (normalized,),
+            ).fetchone()
+        if row is None:
+            return None
+        if not self._verify_password(password, row["password_salt"], row["password_hash"]):
+            return None
+        return {
+            "id": int(row["id"]),
+            "username": row["username"],
+            "display_name": row["display_name"],
+            "role": row["role"],
+            "created_at": row["created_at"],
+        }
+
+    def create_user(
+        self,
+        *,
+        username: str,
+        password: str,
+        display_name: str,
+        role: str = "user",
+    ) -> dict[str, Any]:
+        clean_username = username.strip()
+        clean_name = display_name.strip() or clean_username
+        clean_role = "admin" if role == "admin" else "user"
+        salt, pw_hash = self._hash_password(password)
+        now_iso = utc_now().isoformat()
+        with self.connect() as conn:
+            existing = conn.execute(
+                "SELECT id FROM users WHERE lower(username) = ?",
+                (clean_username.lower(),),
+            ).fetchone()
+            if existing is not None:
+                raise ValueError("Tên đăng nhập đã tồn tại")
+            cur = conn.execute(
+                """
+                INSERT INTO users (
+                    username, display_name, role, password_salt, password_hash, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (clean_username, clean_name, clean_role, salt, pw_hash, now_iso),
+            )
+            user_id = int(cur.lastrowid)
+        return {
+            "id": user_id,
+            "username": clean_username,
+            "display_name": clean_name,
+            "role": clean_role,
+            "created_at": now_iso,
+        }
+
+    def list_users(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, username, display_name, role, created_at
+                FROM users
+                ORDER BY id ASC
+                """
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def update_user(
+        self,
+        user_id: int,
+        *,
+        display_name: str | None = None,
+        role: str | None = None,
+        password: str | None = None,
+    ) -> dict[str, Any]:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT id, username, display_name, role, created_at FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            if row is None:
+                raise KeyError("Không tìm thấy tài khoản")
+
+            new_name = (
+                display_name.strip() or row["username"]
+                if display_name is not None
+                else row["display_name"]
+            )
+            new_role = (
+                ("admin" if role == "admin" else "user")
+                if role is not None
+                else row["role"]
+            )
+
+            if row["role"] == "admin" and new_role != "admin" and self._count_admins(conn) <= 1:
+                raise ValueError("Không thể hạ quyền quản trị viên duy nhất của hệ thống")
+
+            if password is not None and password != "":
+                salt, pw_hash = self._hash_password(password)
+                conn.execute(
+                    """
+                    UPDATE users
+                    SET display_name = ?, role = ?, password_salt = ?, password_hash = ?
+                    WHERE id = ?
+                    """,
+                    (new_name, new_role, salt, pw_hash, user_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE users
+                    SET display_name = ?, role = ?
+                    WHERE id = ?
+                    """,
+                    (new_name, new_role, user_id),
+                )
+
+            updated = conn.execute(
+                "SELECT id, username, display_name, role, created_at FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+        return dict(updated)
+
+    def delete_user(self, user_id: int, *, acting_user_id: int | None = None) -> None:
+        if acting_user_id is not None and user_id == acting_user_id:
+            raise ValueError("Không thể tự xoá tài khoản đang đăng nhập")
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT id, role FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            if row is None:
+                raise KeyError("Không tìm thấy tài khoản")
+            if row["role"] == "admin" and self._count_admins(conn) <= 1:
+                raise ValueError("Không thể xoá quản trị viên duy nhất của hệ thống")
+            conn.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+
+    def create_auth_session(self, user_id: int, ttl_hours: int = SESSION_TTL_HOURS) -> str:
+        token = secrets.token_urlsafe(32)
+        now = utc_now()
+        expires = now + timedelta(hours=ttl_hours)
+        with self.connect() as conn:
+            conn.execute(
+                "DELETE FROM auth_sessions WHERE expires_at <= ?",
+                (now.isoformat(),),
+            )
+            conn.execute(
+                """
+                INSERT INTO auth_sessions (token, user_id, created_at, expires_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (token, user_id, now.isoformat(), expires.isoformat()),
+            )
+        return token
+
+    def get_session_user(self, token: str | None) -> dict[str, Any] | None:
+        if not token:
+            return None
+        now_iso = utc_now().isoformat()
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT u.id, u.username, u.display_name, u.role, u.created_at
+                FROM auth_sessions s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.token = ? AND s.expires_at > ?
+                """,
+                (token.strip(), now_iso),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def delete_auth_session(self, token: str | None) -> None:
+        if not token:
+            return
+        with self.connect() as conn:
+            conn.execute("DELETE FROM auth_sessions WHERE token = ?", (token.strip(),))

@@ -1,9 +1,21 @@
+import { DEFAULT_MAP_CENTER } from "./mapDefaults";
+
 export interface GeocodedPlace {
   id: string;
   title: string;
   subtitle: string;
   lat: number;
   lng: number;
+}
+
+const BIAS_LNG_LAT = `${DEFAULT_MAP_CENTER[1]},${DEFAULT_MAP_CENTER[0]}`;
+
+function splitPlaceLabel(raw: string): { title: string; subtitle: string } {
+  const parts = raw.split(",").map((part) => part.trim()).filter(Boolean);
+  return {
+    title: parts[0] ?? raw,
+    subtitle: parts.slice(1, 4).join(", ") || raw,
+  };
 }
 
 async function fetchArcgis(
@@ -16,6 +28,7 @@ async function fetchArcgis(
     maxLocations: "5",
     langCode: "vi",
     SingleLine: query,
+    location: BIAS_LNG_LAT,
   });
   if (countryCode) params.set("sourceCountry", countryCode);
 
@@ -26,10 +39,7 @@ async function fetchArcgis(
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
   const data = (await res.json()) as {
-    candidates?: Array<{
-      address: string;
-      location?: { x: number; y: number };
-    }>;
+    candidates?: Array<{ address: string; location?: { x: number; y: number } }>;
   };
 
   return (data.candidates ?? [])
@@ -37,11 +47,9 @@ async function fetchArcgis(
       const lat = cand.location?.y;
       const lng = cand.location?.x;
       if (typeof lat !== "number" || typeof lng !== "number") return null;
-      const parts = cand.address.split(",").map((p) => p.trim());
       return {
         id: `arcgis:${idx}:${lat.toFixed(5)},${lng.toFixed(5)}`,
-        title: parts[0] || cand.address,
-        subtitle: parts.slice(1, 4).join(", ") || cand.address,
+        ...splitPlaceLabel(cand.address),
         lat,
         lng,
       };
@@ -80,11 +88,9 @@ async function fetchNominatim(
       const lat = Number(row.lat);
       const lng = Number(row.lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-      const parts = row.display_name.split(",").map((p) => p.trim());
       return {
         id: `osm:${row.place_id}`,
-        title: parts[0] || row.display_name,
-        subtitle: parts.slice(1, 4).join(", ") || row.display_name,
+        ...splitPlaceLabel(row.display_name),
         lat,
         lng,
       };
@@ -92,10 +98,6 @@ async function fetchNominatim(
     .filter((item): item is GeocodedPlace => item !== null);
 }
 
-/**
- * Search places by address/name (Vietnam-first, global fallback).
- * Uses ArcGIS World Geocoder with OpenStreetMap Nominatim fallback.
- */
 export async function geocodePlaces(
   rawQuery: string,
   signal: AbortSignal,
@@ -105,12 +107,10 @@ export async function geocodePlaces(
 
   try {
     const vn = await fetchArcgis(q, "VNM", signal);
-    if (vn.length > 0) return vn;
-    return await fetchArcgis(q, "", signal);
+    return vn.length > 0 ? vn : await fetchArcgis(q, "", signal);
   } catch (err) {
     if ((err as Error).name === "AbortError") throw err;
     const vn = await fetchNominatim(q, "vn", signal);
-    if (vn.length > 0) return vn;
-    return await fetchNominatim(q, "", signal);
+    return vn.length > 0 ? vn : await fetchNominatim(q, "", signal);
   }
 }

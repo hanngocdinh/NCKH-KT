@@ -6,6 +6,7 @@ import {
   MapPin,
   MonitorCog,
   Sliders,
+  Users,
   X,
 } from "lucide-react";
 import type { StreamState } from "../../api/hooks";
@@ -17,11 +18,13 @@ import { DisplaySettingsPanel } from "./DisplaySettingsPanel";
 import { NotificationSettingsPanel } from "./NotificationSettingsPanel";
 import { SessionSettingsPanel } from "./SessionSettingsPanel";
 import { StationLocationPanel } from "./StationLocationPanel";
+import { UserManagementPanel } from "./UserManagementPanel";
 
 export type SettingsSection =
   | "thresholds"
   | "location"
   | "notifications"
+  | "users"
   | "display"
   | "sessions"
   | "auth";
@@ -38,6 +41,8 @@ interface SettingsModalProps {
   preferences: UserPreferences;
   onUpdatePreferences: (next: UserPreferences) => void;
   auth: StoredAuth | null;
+  authToken: string | null;
+  currentUserId: number | null;
   dashboardKeyConfigured: boolean;
   authErrorMessage?: string | null;
   onSaveAuth: (auth: StoredAuth | null) => void;
@@ -52,6 +57,7 @@ const NAV_ITEMS: ReadonlyArray<{
   { key: "thresholds", label: "Ngưỡng cảnh báo", Icon: Sliders },
   { key: "location", label: "Vị trí trạm", Icon: MapPin },
   { key: "notifications", label: "Thông báo", Icon: BellRing },
+  { key: "users", label: "Tài khoản", Icon: Users },
   { key: "display", label: "Hiển thị & Đồng bộ", Icon: MonitorCog },
   { key: "sessions", label: "Phiên đo & Dữ liệu", Icon: Database },
   { key: "auth", label: "Kết nối & Bảo mật", Icon: KeyRound },
@@ -69,6 +75,8 @@ export function SettingsModal({
   preferences,
   onUpdatePreferences,
   auth,
+  authToken,
+  currentUserId,
   dashboardKeyConfigured,
   authErrorMessage,
   onSaveAuth,
@@ -163,6 +171,13 @@ export function SettingsModal({
 
             {section === "notifications" && (
               <NotificationSettingsPanel auth={auth} />
+            )}
+
+            {section === "users" && (
+              <UserManagementPanel
+                authToken={authToken}
+                currentUserId={currentUserId}
+              />
             )}
 
             {section === "display" && (

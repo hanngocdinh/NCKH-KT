@@ -14,6 +14,7 @@ import {
 } from "./api/hooks";
 import type { StoredAuth, TelemetryItem } from "./api/types";
 import { LevelChart } from "./components/charts/LevelChart";
+import { AuthModal } from "./components/auth/AuthModal";
 import { KpiGrid } from "./components/kpi/KpiGrid";
 import { Header, type AppView } from "./components/layout/Header";
 import { FloodMapView } from "./components/map/FloodMapView";
@@ -26,6 +27,11 @@ import { HistoryTab } from "./components/tabs/HistoryTab";
 import { StationsTab } from "./components/tabs/StationsTab";
 import { TechTab } from "./components/tabs/TechTab";
 import { selectModelForecasts, stationDeviceIds } from "./lib/forecast";
+import {
+  loadSavedUserLocation,
+  saveUserLocation,
+  type SavedUserLocation,
+} from "./lib/mapDefaults";
 import { getOperatorStatus } from "./lib/operatorStatus";
 import {
   loadPreferences,
@@ -33,6 +39,13 @@ import {
   savePreferences,
   type UserPreferences,
 } from "./lib/preferences";
+import {
+  fetchCurrentAccount,
+  loadUserSession,
+  logoutAccount,
+  saveUserSession,
+  type StoredUserSession,
+} from "./lib/userAuth";
 
 type TabKey = "history" | "stations" | "tech";
 
@@ -99,6 +112,14 @@ export function App() {
   const queryClient = useQueryClient();
   const [preferences, setPreferences] = useState<UserPreferences>(loadPreferences);
   const [auth, setAuth] = useState<StoredAuth | null>(loadStoredAuth);
+  const [userSession, setUserSession] = useState<StoredUserSession | null>(
+    loadUserSession,
+  );
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [userLocation, setUserLocation] = useState<SavedUserLocation | null>(
+    loadSavedUserLocation,
+  );
+  const [showDemoStations, setShowDemoStations] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection>("thresholds");
@@ -109,6 +130,49 @@ export function App() {
     if (window.location.hash === "#map") return "map";
     return "welcome";
   });
+
+  const isAdmin = userSession?.user.role === "admin";
+
+  const handleUpdateUserLocation = (next: SavedUserLocation | null) => {
+    setUserLocation(next);
+    saveUserLocation(next);
+  };
+
+  const handleLoginSuccess = (session: StoredUserSession) => {
+    setUserSession(session);
+    saveUserSession(session);
+  };
+
+  const handleLogout = () => {
+    const token = userSession?.token;
+    setUserSession(null);
+    saveUserSession(null);
+    setSettingsOpen(false);
+    if (token) {
+      void logoutAccount(token);
+    }
+  };
+
+  useEffect(() => {
+    const token = userSession?.token;
+    if (!token) return;
+    let cancelled = false;
+    void fetchCurrentAccount(token).then((freshUser) => {
+      if (cancelled) return;
+      if (!freshUser) {
+        setUserSession(null);
+        saveUserSession(null);
+      } else {
+        const updated: StoredUserSession = { token, user: freshUser };
+        setUserSession(updated);
+        saveUserSession(updated);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleChangeView = (nextView: AppView) => {
     setActiveView(nextView);
@@ -284,6 +348,12 @@ export function App() {
     { key: "tech", label: "Thông số kỹ thuật", Icon: Cpu },
   ] as const;
 
+  const isModelReady = Boolean(
+    snapshot?.model_ready ||
+      healthQuery.data?.model_ready ||
+      healthQuery.data?.model_version,
+  );
+
   return (
     <div className="min-h-screen bg-obs-bg text-obs-primary transition-colors">
       <Header
@@ -299,6 +369,9 @@ export function App() {
         isStale={isStale}
         hasData={Boolean(latest)}
         hasAuthKey={Boolean(auth?.key || bootstrap?.public_read)}
+        currentUser={userSession?.user ?? null}
+        onOpenAuth={() => setAuthModalOpen(true)}
+        onLogout={handleLogout}
         onOpenSettings={() => openSettingsAt("thresholds")}
       />
 
@@ -328,6 +401,10 @@ export function App() {
             bootstrap?.live_max_age_seconds ?? DEFAULT_LIVE_MAX_AGE_SECONDS
           }
           runtimeMode={bootstrap?.runtime_mode ?? "demo"}
+          userLocation={userLocation}
+          onChangeUserLocation={handleUpdateUserLocation}
+          showDemoStations={showDemoStations}
+          onToggleDemoStations={setShowDemoStations}
           onSelectStation={setSelectedDeviceId}
           onOpenStationDetail={(deviceId) => {
             setSelectedDeviceId(deviceId);
@@ -352,9 +429,7 @@ export function App() {
             <AlertHero
               latest={latest}
               status={operatorStatus}
-              modelReady={
-                snapshot?.model_ready ?? healthQuery.data?.model_ready ?? false
-              }
+              modelReady={isModelReady}
             />
           </div>
           <div className="lg:col-span-5">
@@ -363,7 +438,9 @@ export function App() {
               warningLevelCm={warningLevelCm}
               overflowLevelCm={overflowLevelCm}
               isStale={isStale}
-              onEditThresholds={() => openSettingsAt("thresholds")}
+              onEditThresholds={
+                isAdmin ? () => openSettingsAt("thresholds") : undefined
+              }
             />
           </div>
         </div>
@@ -376,7 +453,7 @@ export function App() {
           overflowLevelCm={overflowLevelCm}
           forecasts={liveForecasts}
           isStale={isStale}
-          modelReady={snapshot?.model_ready ?? healthQuery.data?.model_ready ?? false}
+          modelReady={isModelReady}
           inferenceStatus={latest?.inference?.status}
         />
 
@@ -443,7 +520,7 @@ export function App() {
       )}
 
       <SettingsModal
-        open={effectiveSettingsOpen}
+        open={effectiveSettingsOpen && (isAdmin || forceAuthSettings)}
         canClose={!forceAuthSettings}
         section={effectiveSection}
         onChangeSection={setSettingsSection}
@@ -454,6 +531,8 @@ export function App() {
         preferences={preferences}
         onUpdatePreferences={setPreferences}
         auth={auth}
+        authToken={userSession?.token ?? null}
+        currentUserId={userSession?.user.id ?? null}
         dashboardKeyConfigured={bootstrap?.dashboard_key_configured ?? false}
         authErrorMessage={
           authFailed
@@ -462,6 +541,12 @@ export function App() {
         }
         onSaveAuth={handleSaveAuth}
         streamState={streamState}
+      />
+
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onSuccess={handleLoginSuccess}
       />
     </div>
   );

@@ -23,13 +23,16 @@ from mini_flood import MiniFloodService, MiniFloodSettings
 from mini_flood.mdns_advertiser import MdnsAdvertiser
 from mini_flood.notifications import check_telegram_connection
 from mini_flood.schemas import (
+    CreateUserRequest,
     ExperimentStart,
+    LoginRequest,
     NotificationSettingsUpdate,
     StationConfigUpdate,
     StationLocationUpdate,
     TelegramPingRequest,
     TelemetryPayload,
     TelemetryResponse,
+    UpdateUserRequest,
 )
 from mini_flood.service import StationNotConfiguredError
 
@@ -94,8 +97,8 @@ def create_app(
         CORSMiddleware,
         allow_origins=list(resolved.cors_origins),
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "OPTIONS"],
-        allow_headers=["Content-Type", "X-Device-Key", "X-Dashboard-Key"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-Device-Key", "X-Dashboard-Key", "X-Auth-Token"],
     )
     api.state.service = service
 
@@ -356,6 +359,104 @@ def create_app(
             media_type="text/csv",
             headers={"Content-Disposition": "attachment; filename=telemetry_experiments.csv"},
         )
+
+    @api.post("/api/v2/auth/login")
+    def auth_login(payload: LoginRequest) -> dict:
+        """Đăng nhập tài khoản cơ bản và trả về phiên đăng nhập."""
+        user = service.db.authenticate_user(payload.username, payload.password)
+        if user is None:
+            raise HTTPException(status_code=401, detail="Sai tên đăng nhập hoặc mật khẩu")
+        token = service.db.create_auth_session(user["id"])
+        return {"token": token, "user": user}
+
+    @api.get("/api/v2/auth/me")
+    def auth_me(
+        x_auth_token: str | None = Header(default=None, alias="X-Auth-Token"),
+    ) -> dict:
+        """Kiểm tra phiên đăng nhập hiện tại."""
+        user = service.db.get_session_user(x_auth_token)
+        if user is None:
+            raise HTTPException(status_code=401, detail="Chưa đăng nhập hoặc phiên đã hết hạn")
+        return {"user": user}
+
+    @api.post("/api/v2/auth/logout")
+    def auth_logout(
+        x_auth_token: str | None = Header(default=None, alias="X-Auth-Token"),
+    ) -> dict:
+        """Đăng xuất phiên hiện tại."""
+        service.db.delete_auth_session(x_auth_token)
+        return {"ok": True}
+
+    def require_admin_session(x_auth_token: str | None) -> dict:
+        user = service.db.get_session_user(x_auth_token)
+        if user is None or user.get("role") != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="Chỉ quản trị viên (Admin) mới có quyền quản lý tài khoản",
+            )
+        return user
+
+    @api.post("/api/v2/auth/users", status_code=201)
+    def auth_create_user(
+        payload: CreateUserRequest,
+        x_auth_token: str | None = Header(default=None, alias="X-Auth-Token"),
+    ) -> dict:
+        """Tạo tài khoản mới (chỉ dành cho Admin đã đăng nhập)."""
+        require_admin_session(x_auth_token)
+        try:
+            created = service.db.create_user(
+                username=payload.username,
+                password=payload.password,
+                display_name=payload.display_name,
+                role=payload.role,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"user": created}
+
+    @api.get("/api/v2/auth/users")
+    def auth_list_users(
+        x_auth_token: str | None = Header(default=None, alias="X-Auth-Token"),
+    ) -> dict:
+        """Danh sách tài khoản (chỉ dành cho Admin đã đăng nhập)."""
+        require_admin_session(x_auth_token)
+        return {"items": service.db.list_users()}
+
+    @api.put("/api/v2/auth/users/{user_id}")
+    def auth_update_user(
+        user_id: int,
+        payload: UpdateUserRequest,
+        x_auth_token: str | None = Header(default=None, alias="X-Auth-Token"),
+    ) -> dict:
+        """Cập nhật tên hiển thị, vai trò hoặc mật khẩu tài khoản (Admin)."""
+        require_admin_session(x_auth_token)
+        try:
+            updated = service.db.update_user(
+                user_id,
+                display_name=payload.display_name,
+                role=payload.role,
+                password=payload.password,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"user": updated}
+
+    @api.delete("/api/v2/auth/users/{user_id}")
+    def auth_delete_user(
+        user_id: int,
+        x_auth_token: str | None = Header(default=None, alias="X-Auth-Token"),
+    ) -> dict:
+        """Xoá tài khoản người dùng (Admin)."""
+        admin = require_admin_session(x_auth_token)
+        try:
+            service.db.delete_user(user_id, acting_user_id=int(admin["id"]))
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True}
 
     @api.get("/api/v2/stream/sse")
     async def stream_sse(

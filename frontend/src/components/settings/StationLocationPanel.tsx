@@ -5,6 +5,7 @@ import { Loader2, LocateFixed, MapPin, Save, Search, Trash2, X } from "lucide-re
 import { useUpdateStationLocation } from "../../api/hooks";
 import type { MapStationItem, StoredAuth } from "../../api/types";
 import { geocodePlaces, type GeocodedPlace } from "../../lib/geocoding";
+import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM } from "../../lib/mapDefaults";
 import { SelectField } from "../ui/SelectField";
 
 interface StationLocationPanelProps {
@@ -12,8 +13,6 @@ interface StationLocationPanelProps {
   stations: MapStationItem[];
   auth: StoredAuth | null;
 }
-
-const DEFAULT_CENTER: [number, number] = [10.7769, 106.7009];
 
 export function StationLocationPanel({
   deviceId,
@@ -76,8 +75,8 @@ export function StationLocationPanel({
     if (!container || mapRef.current) return;
 
     const map = L.map(container, {
-      center: DEFAULT_CENTER,
-      zoom: 13,
+      center: DEFAULT_MAP_CENTER,
+      zoom: DEFAULT_MAP_ZOOM,
       zoomControl: true,
     });
     L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
@@ -431,7 +430,7 @@ export function StationLocationPanel({
                   }
                 }
               }}
-              placeholder="Tìm địa chỉ để ghim trạm (vd: Cầu Kênh Tẻ, Quận 4)..."
+              placeholder="Tìm địa chỉ để ghim trạm (vd: Cầu Rồng, Đà Nẵng hoặc Hội An)..."
               aria-label="Tìm địa chỉ để ghim toạ độ trạm"
               className="w-full bg-transparent text-xs text-obs-primary placeholder:text-obs-secondary/80 focus:outline-none"
             />

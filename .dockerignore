@@ -1,0 +1,16 @@
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+frontend/node_modules
+frontend/dist
+EPS32_PROJECT
+docs
+tests
+*.sqlite3
+*.sqlite3-*
+.env
+.env.*
+!.env.demo.example

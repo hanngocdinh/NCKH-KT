@@ -33,7 +33,7 @@ export function WaterGauge({
     currentLevelCm === null
       ? "bg-obs-elevated"
       : isStale
-        ? "Số đo cuối cùng; cần mẫu mới để đánh giá hiện tại"
+        ? "bg-slate-400"
         : level >= overflow
         ? "bg-red-500"
         : level >= warning

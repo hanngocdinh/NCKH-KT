@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -130,3 +131,27 @@ class TelegramPingRequest(BaseModel):
 
     bot_token: str | None = Field(default=None, max_length=256)
     chat_id: str | None = Field(default=None, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(..., min_length=2, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class CreateUserRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(..., min_length=3, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
+    password: str = Field(..., min_length=4, max_length=128)
+    display_name: str = Field(default="", max_length=80)
+    role: Literal["user", "admin"] = "user"
+
+
+class UpdateUserRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = Field(default=None, max_length=80)
+    role: Literal["user", "admin"] | None = None
+    password: str | None = Field(default=None, min_length=4, max_length=128)
