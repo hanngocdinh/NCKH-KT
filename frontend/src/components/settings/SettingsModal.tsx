@@ -2,18 +2,15 @@ import { useEffect } from "react";
 import {
   BellRing,
   Database,
-  KeyRound,
   MapPin,
   MonitorCog,
   Sliders,
   Users,
   X,
 } from "lucide-react";
-import type { StreamState } from "../../api/hooks";
 import type { MapStationItem, StationConfig, StoredAuth } from "../../api/types";
 import type { UserPreferences } from "../../lib/preferences";
 import { ThresholdTab } from "../tabs/ThresholdTab";
-import { AuthSettingsPanel } from "./AuthSettingsPanel";
 import { DisplaySettingsPanel } from "./DisplaySettingsPanel";
 import { NotificationSettingsPanel } from "./NotificationSettingsPanel";
 import { SessionSettingsPanel } from "./SessionSettingsPanel";
@@ -26,12 +23,10 @@ export type SettingsSection =
   | "notifications"
   | "users"
   | "display"
-  | "sessions"
-  | "auth";
+  | "sessions";
 
 interface SettingsModalProps {
   open: boolean;
-  canClose: boolean;
   section: SettingsSection;
   onChangeSection: (section: SettingsSection) => void;
   onClose: () => void;
@@ -43,10 +38,6 @@ interface SettingsModalProps {
   auth: StoredAuth | null;
   authToken: string | null;
   currentUserId: number | null;
-  dashboardKeyConfigured: boolean;
-  authErrorMessage?: string | null;
-  onSaveAuth: (auth: StoredAuth | null) => void;
-  streamState: StreamState;
 }
 
 const NAV_ITEMS: ReadonlyArray<{
@@ -60,12 +51,10 @@ const NAV_ITEMS: ReadonlyArray<{
   { key: "users", label: "Tài khoản", Icon: Users },
   { key: "display", label: "Hiển thị & Đồng bộ", Icon: MonitorCog },
   { key: "sessions", label: "Phiên đo & Dữ liệu", Icon: Database },
-  { key: "auth", label: "Kết nối & Bảo mật", Icon: KeyRound },
 ];
 
 export function SettingsModal({
   open,
-  canClose,
   section,
   onChangeSection,
   onClose,
@@ -77,19 +66,15 @@ export function SettingsModal({
   auth,
   authToken,
   currentUserId,
-  dashboardKeyConfigured,
-  authErrorMessage,
-  onSaveAuth,
-  streamState,
 }: SettingsModalProps) {
   useEffect(() => {
-    if (!open || !canClose) return;
+    if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, canClose, onClose]);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -105,16 +90,14 @@ export function SettingsModal({
           <h2 className="text-sm font-bold text-obs-primary sm:text-base">
             Cài đặt hệ thống
           </h2>
-          {canClose && (
-            <button
-              type="button"
-              aria-label="Đóng cài đặt"
-              onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-obs-sm border border-obs-border bg-obs-elevated text-obs-secondary transition-colors hover:border-obs-accent hover:text-obs-primary"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )}
+          <button
+            type="button"
+            aria-label="Đóng cài đặt"
+            onClick={onClose}
+            className="flex h-8 w-8 items-center justify-center rounded-obs-sm border border-obs-border bg-obs-elevated text-obs-secondary transition-colors hover:border-obs-accent hover:text-obs-primary"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
@@ -124,14 +107,12 @@ export function SettingsModal({
           >
             {NAV_ITEMS.map(({ key, label, Icon }) => {
               const active = section === key;
-              const lockedOut = !canClose && key !== "auth";
               return (
                 <button
                   key={key}
                   type="button"
-                  disabled={lockedOut}
                   onClick={() => onChangeSection(key)}
-                  className={`flex shrink-0 items-center gap-2.5 rounded-obs-sm border px-3 py-2 text-left text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                  className={`flex shrink-0 items-center gap-2.5 rounded-obs-sm border px-3 py-2 text-left text-xs font-semibold transition-colors ${
                     active
                       ? "border-obs-accent bg-obs-surface text-obs-accent"
                       : "border-transparent text-obs-secondary hover:bg-obs-surface/60 hover:text-obs-primary"
@@ -189,16 +170,6 @@ export function SettingsModal({
 
             {section === "sessions" && (
               <SessionSettingsPanel deviceId={deviceId} auth={auth} />
-            )}
-
-            {section === "auth" && (
-              <AuthSettingsPanel
-                auth={auth}
-                dashboardKeyConfigured={dashboardKeyConfigured}
-                authErrorMessage={authErrorMessage}
-                onSaveAuth={onSaveAuth}
-                streamState={streamState}
-              />
             )}
           </div>
         </div>

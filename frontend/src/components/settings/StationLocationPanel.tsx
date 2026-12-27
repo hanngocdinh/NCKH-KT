@@ -275,7 +275,7 @@ export function StationLocationPanel({
         text:
           err instanceof Error
             ? err.message
-            : "Không thể lưu vị trí trạm. Kiểm tra khoá API trong mục Kết nối & Bảo mật.",
+            : "Không thể lưu vị trí trạm. Vui lòng kiểm tra lại phiên đăng nhập quản trị.",
       });
     }
   };
@@ -331,7 +331,7 @@ export function StationLocationPanel({
             value={sourceType}
             onChange={(val) => setSourceType(val as "real" | "simulated")}
             options={[
-              { value: "real", label: "Thiết bị thật (ESP32)" },
+              { value: "real", label: "Thiết bị thực tế" },
               { value: "simulated", label: "Trạm mô phỏng" },
             ]}
             className="h-9 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 text-xs text-obs-primary"
@@ -351,25 +351,25 @@ export function StationLocationPanel({
         </label>
 
         <label className="block space-y-1.5">
-          <span className="obs-label block">Vĩ độ (Latitude)</span>
+          <span className="obs-label block">Vĩ độ</span>
           <input
             type="number"
             step="any"
             value={latStr}
             onChange={(e) => setLatStr(e.target.value)}
-            placeholder="vd: 10.776889"
+            placeholder="vd: 16.054407"
             className="h-9 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 font-mono text-xs text-obs-primary focus:border-obs-accent"
           />
         </label>
 
         <label className="block space-y-1.5">
-          <span className="obs-label block">Kinh độ (Longitude)</span>
+          <span className="obs-label block">Kinh độ</span>
           <input
             type="number"
             step="any"
             value={lngStr}
             onChange={(e) => setLngStr(e.target.value)}
-            placeholder="vd: 106.700806"
+            placeholder="vd: 108.202167"
             className="h-9 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 font-mono text-xs text-obs-primary focus:border-obs-accent"
           />
         </label>

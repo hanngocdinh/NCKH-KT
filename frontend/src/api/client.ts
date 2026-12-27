@@ -1,3 +1,4 @@
+import { loadUserSession } from "../lib/userAuth";
 import type {
   BootstrapInfo,
   HealthResponse,
@@ -61,10 +62,19 @@ export function saveStoredAuth(auth: StoredAuth | null): void {
 }
 
 function authHeaders(auth: StoredAuth | null): Record<string, string> {
-  if (!auth?.key) return {};
-  return auth.mode === "device"
-    ? { "X-Device-Key": auth.key }
-    : { "X-Dashboard-Key": auth.key };
+  const headers: Record<string, string> = {};
+  const sessionToken = loadUserSession()?.token;
+  if (sessionToken) {
+    headers["X-Auth-Token"] = sessionToken;
+  }
+  if (auth?.key) {
+    if (auth.mode === "device") {
+      headers["X-Device-Key"] = auth.key;
+    } else {
+      headers["X-Dashboard-Key"] = auth.key;
+    }
+  }
+  return headers;
 }
 
 async function requestJson<T>(

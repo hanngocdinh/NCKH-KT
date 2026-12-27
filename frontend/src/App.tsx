@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Activity, Cpu, Database } from "lucide-react";
-import { ApiError, loadStoredAuth, saveStoredAuth } from "./api/client";
+import { ApiError, loadStoredAuth } from "./api/client";
 import {
   useBootstrap,
   useHealth,
@@ -111,7 +111,7 @@ function useAlertEscalationSound(
 export function App() {
   const queryClient = useQueryClient();
   const [preferences, setPreferences] = useState<UserPreferences>(loadPreferences);
-  const [auth, setAuth] = useState<StoredAuth | null>(loadStoredAuth);
+  const [auth] = useState<StoredAuth | null>(loadStoredAuth);
   const [userSession, setUserSession] = useState<StoredUserSession | null>(
     loadUserSession,
   );
@@ -195,7 +195,7 @@ export function App() {
 
   const bootstrap = bootstrapQuery.data;
   const canQueryProtected = Boolean(
-    bootstrap && (bootstrap.public_read || auth?.key),
+    bootstrap && (bootstrap.public_read || auth?.key || isAdmin),
   );
 
   const stationsQuery = useStations(auth, canQueryProtected);
@@ -253,14 +253,8 @@ export function App() {
   ].some((err) => err instanceof ApiError && err.status === 401);
 
   const requiresInitialAuth = Boolean(
-    bootstrap && !bootstrap.public_read && !auth?.key,
+    bootstrap && !bootstrap.public_read && !auth?.key && !isAdmin,
   );
-
-  const forceAuthSettings = authFailed || requiresInitialAuth;
-  const effectiveSettingsOpen = settingsOpen || forceAuthSettings;
-  const effectiveSection: SettingsSection = forceAuthSettings
-    ? "auth"
-    : settingsSection;
 
   const { streamState } = useTelemetryStream(
     activeDeviceId,
@@ -306,13 +300,6 @@ export function App() {
     stationConfigQuery.data?.overflow_level_cm ??
     latest?.overflow_level_cm ??
     DEFAULT_OVERFLOW_CM;
-
-  const handleSaveAuth = (next: StoredAuth | null) => {
-    saveStoredAuth(next);
-    setAuth(next);
-    if (next) setSettingsOpen(false);
-    void queryClient.invalidateQueries();
-  };
 
   const openSettingsAt = (section: SettingsSection) => {
     setSettingsSection(section);
@@ -368,7 +355,6 @@ export function App() {
         streamState={streamState}
         isStale={isStale}
         hasData={Boolean(latest)}
-        hasAuthKey={Boolean(auth?.key || bootstrap?.public_read)}
         currentUser={userSession?.user ?? null}
         onOpenAuth={() => setAuthModalOpen(true)}
         onLogout={handleLogout}
@@ -520,9 +506,8 @@ export function App() {
       )}
 
       <SettingsModal
-        open={effectiveSettingsOpen && (isAdmin || forceAuthSettings)}
-        canClose={!forceAuthSettings}
-        section={effectiveSection}
+        open={settingsOpen && isAdmin}
+        section={settingsSection}
         onChangeSection={setSettingsSection}
         onClose={() => setSettingsOpen(false)}
         deviceId={activeDeviceId}
@@ -533,18 +518,10 @@ export function App() {
         auth={auth}
         authToken={userSession?.token ?? null}
         currentUserId={userSession?.user.id ?? null}
-        dashboardKeyConfigured={bootstrap?.dashboard_key_configured ?? false}
-        authErrorMessage={
-          authFailed
-            ? "Mã khoá hiện tại không hợp lệ hoặc chưa đủ quyền. Vui lòng kiểm tra lại."
-            : null
-        }
-        onSaveAuth={handleSaveAuth}
-        streamState={streamState}
       />
 
       <AuthModal
-        open={authModalOpen}
+        open={authModalOpen || requiresInitialAuth}
         onClose={() => setAuthModalOpen(false)}
         onSuccess={handleLoginSuccess}
       />

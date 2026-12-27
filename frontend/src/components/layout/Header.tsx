@@ -31,7 +31,6 @@ interface HeaderProps {
   streamState: StreamState;
   isStale: boolean;
   hasData: boolean;
-  hasAuthKey: boolean;
   currentUser: AuthUser | null;
   onOpenAuth: () => void;
   onLogout: () => void;
@@ -69,7 +68,6 @@ export function Header({
   streamState,
   isStale,
   hasData,
-  hasAuthKey,
   currentUser,
   onOpenAuth,
   onLogout,
@@ -310,16 +308,10 @@ export function Header({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-obs-md border border-obs-border bg-obs-bg px-3 text-xs font-semibold text-obs-primary transition-colors hover:border-obs-accent hover:text-obs-accent"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-obs-md border border-obs-border bg-obs-bg px-3 text-xs font-semibold text-obs-primary transition-colors hover:border-obs-accent hover:text-obs-accent"
             >
               <Settings className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Cài đặt</span>
-              {!hasAuthKey && (
-                <span
-                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-obs-accent"
-                  title="Chưa nhập khoá API"
-                />
-              )}
             </button>
           )}
 
@@ -331,7 +323,7 @@ export function Header({
               </span>
               {isAdmin && (
                 <span className="hidden rounded bg-obs-accent-subtle px-1.5 py-0.5 text-[10px] font-bold text-obs-accent md:inline">
-                  Admin
+                  Quản trị
                 </span>
               )}
               <button

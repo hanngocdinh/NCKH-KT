@@ -15,8 +15,8 @@ interface UserManagementPanelProps {
 }
 
 const ROLE_OPTIONS: ReadonlyArray<{ value: "user" | "admin"; label: string }> = [
-  { value: "user", label: "Người dùng (User)" },
-  { value: "admin", label: "Quản trị viên (Admin)" },
+  { value: "user", label: "Người dùng" },
+  { value: "admin", label: "Quản trị viên" },
 ];
 
 export function UserManagementPanel({
@@ -93,7 +93,7 @@ export function UserManagementPanel({
       setNewRole("user");
       setFeedback({
         type: "ok",
-        text: `Đã tạo tài khoản "${created.username}" (${created.role === "admin" ? "Admin" : "User"}).`,
+        text: `Đã tạo tài khoản "${created.username}" (${created.role === "admin" ? "Quản trị viên" : "Người dùng"}).`,
       });
     } catch (err) {
       setFeedback({
@@ -364,7 +364,7 @@ export function UserManagementPanel({
                             : "bg-obs-elevated text-obs-secondary"
                         }`}
                       >
-                        {u.role === "admin" ? "Admin" : "User"}
+                        {u.role === "admin" ? "Quản trị viên" : "Người dùng"}
                       </span>
                       {isSelf && (
                         <span className="text-[10px] font-medium text-emerald-700">

@@ -596,17 +596,26 @@ export function FloodMapView({
     tileLayerRef.current = layer.addTo(map);
   }, [baseLayer]);
 
-  // Center on first pinned station once loaded
+  // Fit all pinned stations on initial load when user has not set a custom location
   useEffect(() => {
     const map = mapRef.current;
     if (!map || initialCenteredRef.current) return;
-    const pinned = realStations.find(
-      (s) => s.latitude !== null && s.longitude !== null,
+    const pinnedList = realStations.filter(
+      (s): s is ResolvedMapStation & { latitude: number; longitude: number } =>
+        s.latitude !== null && s.longitude !== null,
     );
-    if (pinned && pinned.latitude !== null && pinned.longitude !== null) {
-      map.setView([pinned.latitude, pinned.longitude], 15);
-      initialCenteredRef.current = true;
+    if (pinnedList.length === 0) return;
+    if (pinnedList.length === 1) {
+      map.setView([pinnedList[0].latitude, pinnedList[0].longitude], 14);
+    } else {
+      map.fitBounds(
+        L.latLngBounds(
+          pinnedList.map((s) => [s.latitude, s.longitude] as [number, number]),
+        ),
+        { padding: [80, 80], maxZoom: 13 },
+      );
     }
+    initialCenteredRef.current = true;
   }, [realStations]);
 
   // Render station monitoring radius rings + marker pins

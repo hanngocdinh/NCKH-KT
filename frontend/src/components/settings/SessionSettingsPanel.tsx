@@ -8,10 +8,10 @@ import { SelectField } from "../ui/SelectField";
 type ExperimentScenario = "normal" | "warning" | "danger" | "recovery";
 
 const SCENARIO_OPTIONS: ReadonlyArray<{ value: ExperimentScenario; label: string }> = [
-  { value: "normal", label: "Bình thường (normal)" },
-  { value: "warning", label: "Cảnh báo (warning)" },
-  { value: "danger", label: "Nguy hiểm (danger)" },
-  { value: "recovery", label: "Hạ mức (recovery)" },
+  { value: "normal", label: "Bình thường" },
+  { value: "warning", label: "Cảnh báo" },
+  { value: "danger", label: "Nguy hiểm" },
+  { value: "recovery", label: "Hạ mức" },
 ];
 
 interface SessionSettingsPanelProps {
@@ -97,7 +97,7 @@ export function SessionSettingsPanel({
       <form onSubmit={handleStart} className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label className="flex flex-col gap-1.5">
-            <span className="obs-label block">Mã phiên đo (experiment_id)</span>
+            <span className="obs-label block">Mã phiên đo</span>
             <input
               type="text"
               required

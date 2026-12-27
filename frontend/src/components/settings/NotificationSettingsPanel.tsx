@@ -104,7 +104,7 @@ export function NotificationSettingsPanel({
         text:
           err instanceof Error
             ? err.message
-            : "Không thể lưu cấu hình thông báo. Kiểm tra khoá API trong mục Kết nối & Bảo mật.",
+            : "Không thể lưu cấu hình thông báo. Vui lòng kiểm tra lại phiên đăng nhập quản trị.",
       });
     }
   };

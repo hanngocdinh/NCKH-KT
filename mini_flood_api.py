@@ -15,7 +15,7 @@ import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 
@@ -113,22 +113,34 @@ def create_app(
             and dashboard_key == resolved.dashboard_api_key
         )
 
-    def authorize_dashboard_write(
-        device_key: str | None, dashboard_key: str | None
+    def has_valid_admin_token(auth_token: str | None) -> bool:
+        user = service.db.get_session_user(auth_token)
+        return bool(user and user.get("role") == "admin")
+
+    def require_dashboard_write(
+        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
+        x_auth_token: str | None = Header(default=None, alias="X-Auth-Token"),
     ) -> None:
-        if device_key == resolved.device_api_key or has_valid_dashboard_key(dashboard_key):
+        if (
+            x_device_key == resolved.device_api_key
+            or has_valid_dashboard_key(x_dashboard_key)
+            or has_valid_admin_token(x_auth_token)
+        ):
             return
         raise HTTPException(
             status_code=401,
-            detail="Cần X-Dashboard-Key hoặc X-Device-Key hợp lệ",
+            detail="Cần đăng nhập Quản trị viên hoặc khoá API hợp lệ",
         )
 
-    def authorize_dashboard_read(
-        device_key: str | None, dashboard_key: str | None
+    def require_dashboard_read(
+        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
+        x_auth_token: str | None = Header(default=None, alias="X-Auth-Token"),
     ) -> None:
         if resolved.dashboard_public_read:
             return
-        authorize_dashboard_write(device_key, dashboard_key)
+        require_dashboard_write(x_device_key, x_dashboard_key, x_auth_token)
 
     @api.get("/api/v2/ui/bootstrap")
     def ui_bootstrap() -> dict:
@@ -173,30 +185,22 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return result
 
-    @api.get("/api/v2/stations")
-    def stations(
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
-    ) -> dict:
-        authorize_dashboard_read(x_device_key, x_dashboard_key)
+    @api.get("/api/v2/stations", dependencies=[Depends(require_dashboard_read)])
+    def stations() -> dict:
         return {"items": service.db.station_last_seen()}
 
-    @api.get("/api/v2/map/stations")
-    def map_stations(
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
-    ) -> dict:
-        authorize_dashboard_read(x_device_key, x_dashboard_key)
+    @api.get("/api/v2/map/stations", dependencies=[Depends(require_dashboard_read)])
+    def map_stations() -> dict:
         return service.map_stations()
 
-    @api.put("/api/v2/stations/{device_id}/location")
+    @api.put(
+        "/api/v2/stations/{device_id}/location",
+        dependencies=[Depends(require_dashboard_write)],
+    )
     def update_station_location(
         device_id: str,
         request: StationLocationUpdate,
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
     ) -> dict:
-        authorize_dashboard_write(x_device_key, x_dashboard_key)
         return service.db.update_station_location(
             device_id,
             display_name=request.display_name,
@@ -212,57 +216,51 @@ def create_app(
             },
         )
 
-    @api.get("/api/v2/stations/{device_id}/snapshot")
-    def snapshot(
-        device_id: str,
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
-    ):
-        authorize_dashboard_read(x_device_key, x_dashboard_key)
+    @api.get(
+        "/api/v2/stations/{device_id}/snapshot",
+        dependencies=[Depends(require_dashboard_read)],
+    )
+    def snapshot(device_id: str):
         return service.snapshot(device_id)
 
-    @api.get("/api/v2/stations/{device_id}/latest")
-    def latest(
-        device_id: str,
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
-    ) -> dict:
-        authorize_dashboard_read(x_device_key, x_dashboard_key)
+    @api.get(
+        "/api/v2/stations/{device_id}/latest",
+        dependencies=[Depends(require_dashboard_read)],
+    )
+    def latest(device_id: str) -> dict:
         row = service.db.latest(device_id)
         if row is None:
             raise HTTPException(status_code=404, detail="Chưa có dữ liệu cho thiết bị")
         return row
 
-    @api.get("/api/v2/stations/{device_id}/history")
+    @api.get(
+        "/api/v2/stations/{device_id}/history",
+        dependencies=[Depends(require_dashboard_read)],
+    )
     def history(
         device_id: str,
         limit: int = Query(default=200, ge=1, le=5000),
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
     ) -> dict:
-        authorize_dashboard_read(x_device_key, x_dashboard_key)
         return {"device_id": device_id, "items": service.db.history(device_id, limit)}
 
-    @api.get("/api/v2/stations/{device_id}/config")
-    def station_config(
-        device_id: str,
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
-    ) -> dict:
-        authorize_dashboard_read(x_device_key, x_dashboard_key)
+    @api.get(
+        "/api/v2/stations/{device_id}/config",
+        dependencies=[Depends(require_dashboard_read)],
+    )
+    def station_config(device_id: str) -> dict:
         item = service.db.get_station_config(device_id)
         if item is None:
             raise HTTPException(status_code=404, detail="Thiết bị chưa có cấu hình trạm")
         return item
 
-    @api.put("/api/v2/stations/{device_id}/config")
+    @api.put(
+        "/api/v2/stations/{device_id}/config",
+        dependencies=[Depends(require_dashboard_write)],
+    )
     def update_station_config(
         device_id: str,
         request: StationConfigUpdate,
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
     ) -> dict:
-        authorize_dashboard_write(x_device_key, x_dashboard_key)
         item = service.db.upsert_station_config(device_id=device_id, **request.model_dump())
         state = service.db.get_state(f"alert_state:{device_id}", {})
         if state:
@@ -270,30 +268,25 @@ def create_app(
             service.db.set_state(f"alert_state:{device_id}", state)
         return item
 
-    @api.get("/api/v2/notifications/config")
-    def get_notification_config(
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
-    ) -> dict:
-        authorize_dashboard_read(x_device_key, x_dashboard_key)
+    @api.get(
+        "/api/v2/notifications/config",
+        dependencies=[Depends(require_dashboard_read)],
+    )
+    def get_notification_config() -> dict:
         return service.db.get_public_notification_settings()
 
-    @api.put("/api/v2/notifications/config")
-    def update_notification_config(
-        request: NotificationSettingsUpdate,
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
-    ) -> dict:
-        authorize_dashboard_write(x_device_key, x_dashboard_key)
+    @api.put(
+        "/api/v2/notifications/config",
+        dependencies=[Depends(require_dashboard_write)],
+    )
+    def update_notification_config(request: NotificationSettingsUpdate) -> dict:
         return service.db.update_notification_settings(**request.model_dump())
 
-    @api.post("/api/v2/notifications/telegram/ping")
-    def ping_telegram(
-        request: TelegramPingRequest | None = None,
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
-    ) -> dict:
-        authorize_dashboard_write(x_device_key, x_dashboard_key)
+    @api.post(
+        "/api/v2/notifications/telegram/ping",
+        dependencies=[Depends(require_dashboard_write)],
+    )
+    def ping_telegram(request: TelegramPingRequest | None = None) -> dict:
         effective = service.db.get_effective_telegram_config()
         token = (request.bot_token if request and request.bot_token else effective["bot_token"]) or ""
         chat_id = (request.chat_id if request and request.chat_id else effective["chat_id"]) or ""
@@ -302,47 +295,39 @@ def create_app(
             raise HTTPException(status_code=400, detail=detail)
         return {"ok": True, "detail": detail}
 
-    @api.post("/api/v2/notifications/test")
-    def notification_test(
-        device_id: str = "mini-flood-station-01",
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
-    ) -> dict:
-        authorize_dashboard_write(x_device_key, x_dashboard_key)
+    @api.post(
+        "/api/v2/notifications/test",
+        dependencies=[Depends(require_dashboard_write)],
+    )
+    def notification_test(device_id: str = "mini-flood-station-01") -> dict:
         alert_id = service.alerts.enqueue_test(device_id)
         return {"queued": alert_id is not None, "alert_id": alert_id, "deliveries_processed": 0}
 
-    @api.post("/api/v2/experiments/start")
-    def start_experiment(
-        request: ExperimentStart,
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
-    ) -> dict:
-        authorize_dashboard_write(x_device_key, x_dashboard_key)
+    @api.post(
+        "/api/v2/experiments/start",
+        dependencies=[Depends(require_dashboard_write)],
+    )
+    def start_experiment(request: ExperimentStart) -> dict:
         state = request.model_dump()
         service.db.set_state(f"active_experiment:{request.device_id}", state)
         return {"active": True, **state}
 
-    @api.post("/api/v2/experiments/stop")
-    def stop_experiment(
-        device_id: str = "mini-flood-station-01",
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
-    ) -> dict:
-        authorize_dashboard_write(x_device_key, x_dashboard_key)
+    @api.post(
+        "/api/v2/experiments/stop",
+        dependencies=[Depends(require_dashboard_write)],
+    )
+    def stop_experiment(device_id: str = "mini-flood-station-01") -> dict:
         service.db.set_state(
             f"active_experiment:{device_id}",
             {"experiment_id": "unassigned", "scenario": None},
         )
         return {"active": False, "device_id": device_id}
 
-    @api.get("/api/v2/experiments/export.csv")
-    def export_experiments(
-        device_id: str | None = None,
-        x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
-        x_dashboard_key: str | None = Header(default=None, alias="X-Dashboard-Key"),
-    ) -> StreamingResponse:
-        authorize_dashboard_read(x_device_key, x_dashboard_key)
+    @api.get(
+        "/api/v2/experiments/export.csv",
+        dependencies=[Depends(require_dashboard_read)],
+    )
+    def export_experiments(device_id: str | None = None) -> StreamingResponse:
         rows = service.db.experiment_rows(device_id)
         buffer = io.StringIO()
         fields = [

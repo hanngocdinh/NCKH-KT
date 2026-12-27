@@ -183,7 +183,7 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
           </label>
 
           <label className="block space-y-1.5">
-            <span className="obs-label block">Hysteresis chống nhiễu (cm)</span>
+            <span className="obs-label block">Độ trễ chống nhiễu (cm)</span>
             <input
               type="number"
               step="0.5"
