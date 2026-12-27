@@ -1,18 +1,24 @@
 import { Radio } from "lucide-react";
 import type { StationSummary } from "../../api/types";
-import { formatRelativeSeconds, formatVnDateTime } from "../../lib/format";
+import {
+  formatRelativeSeconds,
+  formatStationDisplayName,
+  formatVnDateTime,
+} from "../../lib/format";
 import { useNowMs } from "../../lib/useNowMs";
 
 const STATION_ONLINE_THRESHOLD_MS = 20_000;
 
 interface StationsTabProps {
   stations: StationSummary[];
+  stationNames?: Record<string, string>;
   selectedDeviceId: string;
   onSelect: (deviceId: string) => void;
 }
 
 export function StationsTab({
   stations,
+  stationNames = {},
   selectedDeviceId,
   onSelect,
 }: StationsTabProps) {
@@ -51,18 +57,21 @@ export function StationsTab({
                   className={`h-4 w-4 ${isOnline ? "text-emerald-600" : "text-obs-secondary"}`}
                   aria-hidden="true"
                 />
-                <span className="font-mono text-sm font-bold text-obs-primary">
-                  {station.device_id}
+                <span className="text-sm font-bold text-obs-primary">
+                  {formatStationDisplayName(
+                    station.device_id,
+                    stationNames[station.device_id],
+                  )}
                 </span>
               </div>
               <span
-                className={`rounded-obs-sm px-2 py-0.5 font-mono text-[11px] font-medium uppercase ${
+                className={`rounded-obs-sm px-2 py-0.5 text-[11px] font-medium ${
                   isOnline
                     ? "bg-emerald-50 text-emerald-700"
                     : "bg-obs-elevated text-obs-secondary"
                 }`}
               >
-                {isOnline ? "Đang gửi" : "Chờ dữ liệu"}
+                {isOnline ? "Đang cập nhật" : "Chờ dữ liệu"}
               </span>
             </div>
 

@@ -8,7 +8,7 @@ import {
   selectModelForecasts,
   type ValidatedForecast,
 } from "../../lib/forecast";
-import { formatVnDateTime } from "../../lib/format";
+import { formatQualityLabel, formatVnDateTime } from "../../lib/format";
 
 interface HistoryTabProps {
   deviceId: string;
@@ -59,7 +59,9 @@ export function HistoryTab({
     try {
       await downloadExperimentsCsv(deviceId, auth);
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : "Xuất CSV thất bại");
+      setExportError(
+        err instanceof Error ? err.message : "Không thể tải bảng dữ liệu.",
+      );
     } finally {
       setExporting(false);
     }
@@ -110,10 +112,10 @@ export function HistoryTab({
           type="button"
           onClick={handleExport}
           disabled={exporting}
-          className="inline-flex h-7 items-center gap-1.5 rounded-obs-sm border border-obs-border bg-obs-elevated px-2.5 font-mono text-[11px] font-medium text-obs-primary transition-colors hover:border-obs-accent hover:text-obs-accent disabled:opacity-50"
+          className="inline-flex h-7 items-center gap-1.5 rounded-obs-sm border border-obs-border bg-obs-elevated px-2.5 text-[11px] font-medium text-obs-primary transition-colors hover:border-obs-accent hover:text-obs-accent disabled:opacity-50"
         >
           <Download className="h-3 w-3" aria-hidden="true" />
-          {exporting ? "ĐANG XUẤT..." : "XUẤT CSV"}
+          {exporting ? "Đang tải..." : "Tải bảng dữ liệu"}
         </button>
       </div>
 
@@ -178,18 +180,18 @@ export function HistoryTab({
                     ))}
                     <td className="whitespace-nowrap px-3 py-2">
                       <span
-                        className={`rounded-obs-sm px-1.5 py-0.5 font-mono text-[10px] font-medium ${
+                        className={`rounded-obs-sm px-1.5 py-0.5 text-[11px] font-medium ${
                           row.quality_status === "valid"
                             ? "bg-obs-elevated text-obs-primary"
                             : "bg-amber-50 text-amber-700"
                         }`}
                       >
-                        {row.quality_status}
+                        {formatQualityLabel(row.quality_status)}
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-3 py-2">
                       <span
-                        className={`inline-flex rounded-obs-sm px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${alertBadge(row.alert_level)}`}
+                        className={`inline-flex rounded-obs-sm px-2 py-0.5 text-[11px] font-semibold ${alertBadge(row.alert_level)}`}
                       >
                         {row.alert_label ??
                           (row.alert_level != null && row.alert_level in ALERT_LABELS

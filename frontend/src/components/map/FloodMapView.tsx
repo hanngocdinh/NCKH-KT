@@ -10,6 +10,8 @@ import {
   ChevronUp,
   Clock,
   CloudRain,
+  Eye,
+  EyeOff,
   FlaskConical,
   Layers,
   Loader2,
@@ -25,6 +27,7 @@ import {
 } from "lucide-react";
 import type { MapStationItem, TelemetryItem } from "../../api/types";
 import { selectModelForecasts, type ValidatedForecast } from "../../lib/forecast";
+import { formatStationDisplayName } from "../../lib/format";
 import { geocodePlaces } from "../../lib/geocoding";
 import {
   DEFAULT_MAP_CENTER,
@@ -464,7 +467,7 @@ export function FloodMapView({
 
       return {
         device_id: item.device_id,
-        display_name: item.display_name?.trim() || item.device_id,
+        display_name: formatStationDisplayName(item.device_id, item.display_name),
         location_desc: item.location_desc?.trim() || "",
         latitude:
           typeof item.latitude === "number" && Number.isFinite(item.latitude)
@@ -915,7 +918,7 @@ export function FloodMapView({
       {/* Leaflet Canvas */}
       <div
         ref={mapContainerRef}
-        aria-label="Bản đồ giám sát ngập lụt theo trạm IoT"
+        aria-label="Bản đồ theo dõi mực nước và cảnh báo ngập lụt"
         className="h-full w-full"
       />
 
@@ -935,7 +938,7 @@ export function FloodMapView({
                 setSearchQuery(e.target.value);
                 setSearchOpen(true);
               }}
-              placeholder="Tìm vị trí (vd: Cầu Rồng, Hội An, hoặc toạ độ)..."
+              placeholder="Tìm địa điểm hoặc khu vực (vd: Cầu Rồng, Hội An)..."
               aria-label="Tìm kiếm vị trí trên bản đồ"
               className="w-full bg-transparent text-xs text-obs-primary placeholder:text-obs-secondary/80 focus:outline-none"
             />
@@ -1034,7 +1037,7 @@ export function FloodMapView({
       {/* Top-Left Floating Network Summary & Station List */}
       <aside
         aria-label="Tổng quan mạng lưới trạm"
-        className="absolute top-16 left-3 z-20 w-72 max-w-[calc(100vw-1.5rem)] rounded-obs-lg border border-obs-border bg-obs-surface/95 shadow-lg backdrop-blur-xs md:top-3"
+        className="absolute top-16 left-3 z-20 w-72 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-obs-lg border border-obs-border bg-obs-surface/95 shadow-lg backdrop-blur-xs md:top-3"
       >
         <div className="flex items-center justify-between border-b border-obs-border px-3 py-2">
           <div className="flex items-center gap-1.5">
@@ -1105,6 +1108,8 @@ export function FloodMapView({
                   <div
                     key={st.device_id}
                     className={`flex items-center justify-between gap-1.5 px-3 py-2 text-xs transition-colors ${
+                      st.isClientDemo ? "animate-station-enter" : ""
+                    } ${
                       active
                         ? "bg-obs-accent-subtle"
                         : "hover:bg-obs-elevated/60"
@@ -1163,23 +1168,77 @@ export function FloodMapView({
               })}
             </div>
 
-            <div className="flex items-center justify-between border-t border-obs-border bg-obs-bg/70 px-3 py-1.5">
-              <span className="flex items-center gap-1 text-[11px] text-obs-secondary">
-                <FlaskConical className="h-3 w-3 text-obs-accent" aria-hidden="true" />
-                Trạm mẫu minh hoạ (2)
-              </span>
+            <div className="flex items-center justify-between gap-2 border-t border-obs-border bg-obs-bg/70 px-3 py-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-obs-sm transition-all duration-300 ${
+                    showDemoStations
+                      ? "bg-obs-accent-subtle text-obs-accent"
+                      : "bg-obs-elevated/80 text-obs-secondary"
+                  }`}
+                  aria-hidden="true"
+                >
+                  <FlaskConical
+                    className={`h-3.5 w-3.5 transition-transform duration-300 ease-out ${
+                      showDemoStations ? "-rotate-6 scale-105" : "rotate-0 scale-100"
+                    }`}
+                  />
+                </span>
+                <span
+                  className={`truncate text-[11px] transition-colors duration-200 ${
+                    showDemoStations
+                      ? "font-semibold text-obs-primary"
+                      : "font-medium text-obs-secondary"
+                  }`}
+                >
+                  Trạm mẫu minh hoạ
+                </span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums transition-colors duration-200 ${
+                    showDemoStations
+                      ? "bg-obs-accent-subtle text-obs-accent"
+                      : "bg-obs-elevated text-obs-secondary"
+                  }`}
+                >
+                  2
+                </span>
+              </div>
+
               <button
                 type="button"
                 role="switch"
                 aria-checked={showDemoStations}
+                aria-label="Hiện hoặc ẩn trạm mẫu minh hoạ"
+                title={showDemoStations ? "Ẩn trạm mẫu minh hoạ" : "Hiện trạm mẫu minh hoạ"}
                 onClick={() => onToggleDemoStations(!showDemoStations)}
-                className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold transition-colors ${
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-all duration-300 ease-out active:scale-95 ${
                   showDemoStations
-                    ? "bg-obs-accent text-obs-on-accent"
-                    : "border border-obs-border bg-obs-surface text-obs-secondary hover:text-obs-primary"
+                    ? "border-obs-accent bg-obs-accent shadow-[0_2px_8px_rgba(8,102,255,0.28)]"
+                    : "border-obs-border bg-obs-elevated hover:border-obs-accent/40"
                 }`}
               >
-                {showDemoStations ? "ĐANG BẬT" : "TẮT"}
+                <span
+                  className={`pointer-events-none relative flex h-4.5 w-4.5 items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+                    showDemoStations ? "translate-x-[22px]" : "translate-x-[2px]"
+                  }`}
+                >
+                  <Eye
+                    className={`absolute h-2.5 w-2.5 text-obs-accent transition-all duration-200 ${
+                      showDemoStations
+                        ? "scale-100 rotate-0 opacity-100"
+                        : "scale-50 -rotate-45 opacity-0"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <EyeOff
+                    className={`absolute h-2.5 w-2.5 text-obs-secondary transition-all duration-200 ${
+                      showDemoStations
+                        ? "scale-50 rotate-45 opacity-0"
+                        : "scale-100 rotate-0 opacity-100"
+                    }`}
+                    aria-hidden="true"
+                  />
+                </span>
               </button>
             </div>
           </>
@@ -1196,7 +1255,7 @@ export function FloodMapView({
           [
             { key: "water", label: "Mực nước", Icon: Waves },
             { key: "rain", label: "Lượng mưa", Icon: CloudRain },
-            { key: "forecast", label: "Dự báo AI", Icon: Sparkles },
+            { key: "forecast", label: "Dự báo", Icon: Sparkles },
           ] as const
         ).map(({ key, label, Icon }) => {
           const active = metricMode === key;

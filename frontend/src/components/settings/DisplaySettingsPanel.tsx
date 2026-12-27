@@ -81,7 +81,7 @@ export function DisplaySettingsPanel({
               Tự động kiểm tra trạng thái kết nối thiết bị
             </div>
             <div className="text-[11px] text-obs-secondary">
-              Đồng bộ dự phòng khi thiết bị ngưng gửi mẫu qua WebSocket
+              Tự động cập nhật dự phòng khi kết nối trực tiếp tạm gián đoạn
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -130,7 +130,7 @@ export function DisplaySettingsPanel({
               className="inline-flex h-8 items-center gap-1 rounded-obs-sm border border-obs-border bg-obs-surface px-2.5 font-mono text-[11px] font-medium text-obs-primary hover:border-obs-accent"
             >
               <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-              NGHE THỬ
+              Nghe thử
             </button>
             <input
               type="checkbox"

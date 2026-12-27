@@ -6,32 +6,34 @@ interface TechTabProps {
 }
 
 export function TechTab({ health }: TechTabProps) {
+  const forecastReady = Boolean(health?.model_ready || health?.model_version);
+
   return (
     <div className="space-y-4">
       {health && (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <div className="rounded-obs-md border border-obs-border bg-obs-bg p-4">
-            <div className="obs-label">Phiên bản mô hình</div>
-            <div className="mt-1.5 truncate font-mono text-xs font-semibold text-obs-primary">
-              {health.model_version ?? "Chưa nạp"}
+            <div className="obs-label">Hệ thống dự báo</div>
+            <div className="mt-1.5 text-xs font-semibold text-obs-primary">
+              {forecastReady ? "Đang hoạt động" : "Chưa sẵn sàng"}
             </div>
           </div>
           <div className="rounded-obs-md border border-obs-border bg-obs-bg p-4">
-            <div className="obs-label">Khung dự báo</div>
-            <div className="mt-1.5 font-mono text-xs font-semibold tabular-nums text-obs-primary">
+            <div className="obs-label">Mốc cảnh báo sớm</div>
+            <div className="mt-1.5 text-xs font-semibold tabular-nums text-obs-primary">
               {health.forecast_horizons_seconds.map(formatHorizon).join(", ")}
             </div>
           </div>
           <div className="rounded-obs-md border border-obs-border bg-obs-bg p-4">
-            <div className="obs-label">Kết nối trực tuyến</div>
-            <div className="mt-1.5 font-mono text-xs font-semibold tabular-nums text-obs-primary">
-              {health.active_subscribers} đang kết nối
+            <div className="obs-label">Người đang theo dõi</div>
+            <div className="mt-1.5 text-xs font-semibold tabular-nums text-obs-primary">
+              {health.active_subscribers} kết nối
             </div>
           </div>
           <div className="rounded-obs-md border border-obs-border bg-obs-bg p-4">
-            <div className="obs-label">Dữ liệu đã lưu</div>
-            <div className="mt-1.5 font-mono text-xs font-semibold tabular-nums text-obs-primary">
-              {health.database?.telemetry ?? 0} mẫu ·{" "}
+            <div className="obs-label">Dữ liệu đã ghi nhận</div>
+            <div className="mt-1.5 text-xs font-semibold tabular-nums text-obs-primary">
+              {health.database?.telemetry ?? 0} lượt đo ·{" "}
               {health.database?.alert_events ?? 0} cảnh báo
             </div>
           </div>
@@ -39,10 +41,10 @@ export function TechTab({ health }: TechTabProps) {
       )}
 
       <div className="rounded-obs-md border border-obs-border bg-obs-bg p-3.5 text-xs text-obs-secondary">
-        <strong className="text-obs-primary">Trạng thái mẫu đo:</strong>{" "}
-        <span className="font-semibold text-obs-primary">Hợp lệ</span> — mẫu mới đạt chuẩn ·{" "}
-        <span className="font-semibold text-obs-primary">Đã cũ</span> — dữ liệu đến muộn (chỉ lưu lịch sử) ·{" "}
-        <span className="font-semibold text-obs-primary">Lỗi cảm biến</span> — ngoài dải đo hoặc lệch thời gian.
+        <strong className="text-obs-primary">Chú thích chất lượng số liệu:</strong>{" "}
+        <span className="font-semibold text-obs-primary">Đạt chuẩn</span> — số liệu mới chính xác ·{" "}
+        <span className="font-semibold text-obs-primary">Đã cũ</span> — dữ liệu cập nhật chậm (chỉ lưu tham khảo) ·{" "}
+        <span className="font-semibold text-obs-primary">Cần kiểm tra</span> — số liệu bất thường tại điểm đo.
       </div>
     </div>
   );

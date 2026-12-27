@@ -48,3 +48,35 @@ export function describeRainRate(mmh: number): string {
   if (mmh < 30) return "Mưa vừa";
   return "Mưa lớn";
 }
+
+export function formatStationDisplayName(
+  deviceId: string,
+  displayName?: string | null,
+): string {
+  const trimmedName = displayName?.trim();
+  if (trimmedName) return trimmedName;
+
+  const trimmedId = deviceId.trim();
+  if (!trimmedId) return "Trạm quan trắc";
+
+  const defaultMatch = trimmedId.match(
+    /^(?:mini[-_]?flood[-_]?)?station[-_]?(\d+)$/i,
+  );
+  if (defaultMatch) {
+    return `Trạm quan trắc số ${defaultMatch[1]}`;
+  }
+
+  if (/^[a-z0-9_-]+$/i.test(trimmedId) && /[-_]/.test(trimmedId)) {
+    const cleaned = trimmedId.replace(/[-_]+/g, " ").trim();
+    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  }
+
+  return trimmedId;
+}
+
+export function formatQualityLabel(status: string | null | undefined): string {
+  if (status === "valid") return "Đạt chuẩn";
+  if (status === "stale") return "Đã cũ";
+  if (status === "invalid") return "Cần kiểm tra";
+  return "Chưa rõ";
+}

@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import type { MapStationItem, StationConfig, StoredAuth } from "../../api/types";
+import { formatStationDisplayName } from "../../lib/format";
 import type { UserPreferences } from "../../lib/preferences";
 import { ThresholdTab } from "../tabs/ThresholdTab";
 import { DisplaySettingsPanel } from "./DisplaySettingsPanel";
@@ -78,6 +79,12 @@ export function SettingsModal({
 
   if (!open) return null;
 
+  const activeStation = stations.find((s) => s.device_id === deviceId);
+  const activeStationLabel = formatStationDisplayName(
+    deviceId,
+    activeStation?.display_name,
+  );
+
   return (
     <div
       role="dialog"
@@ -130,12 +137,13 @@ export function SettingsModal({
               <div className="space-y-4">
                 <div className="flex items-baseline justify-between border-b border-obs-border pb-2.5">
                   <h3 className="text-sm font-bold text-obs-primary">
-                    Ngưỡng trạm{" "}
-                    <span className="font-mono text-obs-accent">{deviceId}</span>
+                    Ngưỡng cảnh báo:{" "}
+                    <span className="text-obs-accent">{activeStationLabel}</span>
                   </h3>
                 </div>
                 <ThresholdTab
                   deviceId={deviceId}
+                  stationName={activeStationLabel}
                   config={stationConfig}
                   auth={auth}
                 />
@@ -169,7 +177,11 @@ export function SettingsModal({
             )}
 
             {section === "sessions" && (
-              <SessionSettingsPanel deviceId={deviceId} auth={auth} />
+              <SessionSettingsPanel
+                deviceId={deviceId}
+                stationName={activeStationLabel}
+                auth={auth}
+              />
             )}
           </div>
         </div>

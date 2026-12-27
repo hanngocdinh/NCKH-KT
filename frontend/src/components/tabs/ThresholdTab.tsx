@@ -6,10 +6,12 @@ import type {
   StationConfigUpdate,
   StoredAuth,
 } from "../../api/types";
+import { formatStationDisplayName } from "../../lib/format";
 import { validateStationConfig } from "../../lib/validity";
 
 interface ThresholdTabProps {
   deviceId: string;
+  stationName?: string;
   config: StationConfig | null | undefined;
   auth: StoredAuth | null;
 }
@@ -52,7 +54,13 @@ function parseDraft(draft: ThresholdDraft): StationConfigUpdate {
   };
 }
 
-export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
+export function ThresholdTab({
+  deviceId,
+  stationName,
+  config,
+  auth,
+}: ThresholdTabProps) {
+  const friendlyName = formatStationDisplayName(deviceId, stationName);
   const [draft, setDraft] = useState<ThresholdDraft>(() => toDraft(DEFAULTS));
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -142,7 +150,7 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
       <div className="space-y-4 lg:col-span-7">
         {!config && (
           <div className="rounded-obs-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
-            Thiết bị <strong>{deviceId}</strong> chưa có cấu hình trên DB. Nhập
+            Điểm đo <strong>{friendlyName}</strong> chưa có cấu hình riêng trên hệ thống. Nhập
             thông số bên dưới và lưu để kích hoạt cảnh báo.
           </div>
         )}
@@ -183,7 +191,7 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
           </label>
 
           <label className="block space-y-1.5">
-            <span className="obs-label block">Độ trễ chống nhiễu (cm)</span>
+            <span className="obs-label block">Biên độ ổn định (cm)</span>
             <input
               type="number"
               step="0.5"
@@ -200,7 +208,7 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
           </label>
 
           <label className="block space-y-1.5">
-            <span className="obs-label block">Giữ ổn định hạ mức (giây)</span>
+            <span className="obs-label block">Thời gian giữ ổn định (giây)</span>
             <input
               type="number"
               step="10"
@@ -328,8 +336,8 @@ export function ThresholdTab({ deviceId, config, auth }: ThresholdTabProps) {
               Xác nhận cập nhật cấu hình trạm
             </h4>
             <p className="mt-2 text-xs leading-relaxed text-obs-secondary">
-              Áp dụng ngưỡng mới cho trạm{" "}
-              <strong className="font-mono text-obs-primary">{deviceId}</strong>: Cảnh
+              Áp dụng ngưỡng mới cho{" "}
+              <strong className="text-obs-primary">{friendlyName}</strong>: Cảnh
               báo <strong className="text-obs-primary">{previewWarning.toFixed(1)} cm</strong>,
               Mức tràn{" "}
               <strong className="text-obs-primary">

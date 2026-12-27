@@ -47,7 +47,7 @@ export function KpiGrid({
 
   return (
     <section
-      aria-label="Chỉ số cảm biến và dự báo AI"
+      aria-label="Chỉ số mực nước, lượng mưa và dự báo"
       className={`grid grid-cols-1 gap-3 ${gridCols}`}
     >
       <div className="rounded-obs-lg border border-obs-border bg-obs-surface p-4">
@@ -70,13 +70,13 @@ export function KpiGrid({
           )}
         </div>
         <div className="mt-1 text-[11px] text-obs-secondary">
-          {isStale ? "Đang chờ số đo mới" : overflowPct !== null ? `${overflowPct}% mức tràn` : "Chờ mẫu hợp lệ"}
+          {isStale ? "Đang chờ số liệu mới" : overflowPct !== null ? `${overflowPct}% mức tràn` : "Đang chờ số liệu"}
         </div>
       </div>
 
       <div className="rounded-obs-lg border border-obs-border bg-obs-surface p-4">
         <div className="flex items-center justify-between">
-          <span className="obs-label">{isStale ? "Mưa lần đo cuối" : "Cường độ mưa"}</span>
+          <span className="obs-label">{isStale ? "Mưa lần đo cuối" : "Lượng mưa"}</span>
           <CloudRain className="h-3.5 w-3.5 text-obs-secondary" aria-hidden="true" />
         </div>
         <div className="font-display mt-2 flex items-baseline gap-1 text-xl text-obs-primary">
@@ -93,16 +93,16 @@ export function KpiGrid({
             </>
           ) : (
             <span className="text-base font-semibold text-obs-secondary">
-              Không hợp lệ
+              Cần kiểm tra
             </span>
           )}
         </div>
         <div className="mt-1 text-[11px] text-obs-secondary">
-          {isStale ? "Đang chờ số đo mới" : rainRateMmh === null
-            ? "Chờ mẫu hợp lệ"
+          {isStale ? "Đang chờ số liệu mới" : rainRateMmh === null
+            ? "Đang chờ số liệu"
             : rainValid
               ? describeRainRate(rainRateMmh)
-              : "Cảm biến mưa lỗi"}
+              : "Đang kiểm tra thiết bị đo mưa"}
         </div>
       </div>
 
@@ -186,24 +186,24 @@ export function KpiGrid({
       ) : (
         <div className="rounded-obs-lg border border-obs-border bg-obs-surface p-4">
           <div className="flex items-center justify-between">
-            <span className="obs-label">Dự báo AI</span>
+            <span className="obs-label">Dự báo mực nước</span>
             <Sparkles className="h-3.5 w-3.5 text-obs-accent" aria-hidden="true" />
           </div>
           <div className="font-display mt-2 text-base font-semibold text-obs-secondary">
             {isStale
               ? "Chờ dữ liệu mới"
               : inferenceStatus === "warming_up"
-              ? "Đang gom mẫu..."
+              ? "Đang tổng hợp..."
               : modelReady
-                ? "Chờ chuỗi mẫu"
-                : "Chưa nạp model"}
+                ? "Đang chờ thêm dữ liệu"
+                : "Chưa sẵn sàng"}
           </div>
           <div className="mt-1 text-[11px] text-obs-secondary">
             {isStale
               ? "Dự báo cũ đã được ẩn"
               : modelReady
-              ? "Tự dự báo khi đủ 4 mẫu hợp lệ"
-              : "Kiểm tra mục Thông số kỹ thuật"}
+              ? "Tự động ước tính khi có đủ số liệu"
+              : "Xem thêm tại mục Thông tin hệ thống"}
           </div>
         </div>
       )}

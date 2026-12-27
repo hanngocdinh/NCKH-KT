@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import { Loader2, LocateFixed, MapPin, Save, Search, Trash2, X } from "lucide-react";
 import { useUpdateStationLocation } from "../../api/hooks";
 import type { MapStationItem, StoredAuth } from "../../api/types";
+import { formatStationDisplayName } from "../../lib/format";
 import { geocodePlaces, type GeocodedPlace } from "../../lib/geocoding";
 import { DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM } from "../../lib/mapDefaults";
 import { SelectField } from "../ui/SelectField";
@@ -267,7 +268,7 @@ export function StationLocationPanel({
       });
       setFeedback({
         type: "ok",
-        text: `Đã lưu vị trí trạm ${targetId} vào cơ sở dữ liệu.`,
+        text: `Đã lưu vị trí ${formatStationDisplayName(targetId, displayName)} thành công.`,
       });
     } catch (err) {
       setFeedback({
@@ -292,7 +293,7 @@ export function StationLocationPanel({
             Vị trí trạm trên bản đồ
           </h3>
           <p className="mt-0.5 text-xs text-obs-secondary">
-            Gán tên, mô tả và toạ độ địa lý cho từng thiết bị IoT (lưu trực tiếp trong DB)
+            Đặt tên, mô tả và chọn vị trí cho từng điểm theo dõi trên bản đồ
           </p>
         </div>
 
@@ -303,11 +304,9 @@ export function StationLocationPanel({
           menuAlign="right"
           options={stationOptions.map((st) => ({
             value: st.device_id,
-            label: st.display_name
-              ? `${st.display_name} (${st.device_id})`
-              : st.device_id,
+            label: formatStationDisplayName(st.device_id, st.display_name),
           }))}
-          className="h-9 min-w-[180px] rounded-obs-md border border-obs-border bg-obs-bg px-3 font-mono text-xs text-obs-primary"
+          className="h-9 min-w-[180px] rounded-obs-md border border-obs-border bg-obs-bg px-3 text-xs font-medium text-obs-primary"
         />
       </div>
 
@@ -393,7 +392,7 @@ export function StationLocationPanel({
                 className={`h-3 w-3 text-obs-accent ${gpsLoading ? "animate-spin" : ""}`}
                 aria-hidden="true"
               />
-              {gpsLoading ? "Đang lấy GPS..." : "Lấy GPS hiện tại"}
+              {gpsLoading ? "Đang định vị..." : "Dùng vị trí hiện tại"}
             </button>
             {(latStr || lngStr) && (
               <button

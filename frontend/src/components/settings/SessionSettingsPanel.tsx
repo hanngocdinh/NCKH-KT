@@ -3,6 +3,7 @@ import { Download, Play, Square } from "lucide-react";
 import { downloadExperimentsCsv } from "../../api/client";
 import { useStartExperiment, useStopExperiment } from "../../api/hooks";
 import type { StoredAuth } from "../../api/types";
+import { formatStationDisplayName } from "../../lib/format";
 import { SelectField } from "../ui/SelectField";
 
 type ExperimentScenario = "normal" | "warning" | "danger" | "recovery";
@@ -16,14 +17,17 @@ const SCENARIO_OPTIONS: ReadonlyArray<{ value: ExperimentScenario; label: string
 
 interface SessionSettingsPanelProps {
   deviceId: string;
+  stationName?: string;
   auth: StoredAuth | null;
 }
 
 export function SessionSettingsPanel({
   deviceId,
+  stationName,
   auth,
 }: SessionSettingsPanelProps) {
-  const [experimentId, setExperimentId] = useState("dot-do-01");
+  const friendlyName = formatStationDisplayName(deviceId, stationName);
+  const [experimentId, setExperimentId] = useState("DotDo01");
   const [scenario, setScenario] = useState<ExperimentScenario>("normal");
   const [feedback, setFeedback] = useState<{
     type: "ok" | "err";
@@ -42,14 +46,17 @@ export function SessionSettingsPanel({
         experiment_id: experimentId.trim(),
         scenario,
       });
+      const scenarioLabel =
+        SCENARIO_OPTIONS.find((opt) => opt.value === res.scenario)?.label ??
+        res.scenario;
       setFeedback({
         type: "ok",
-        text: `Đang ghi nhận phiên "${res.experiment_id}" (${res.scenario}) cho trạm ${res.device_id}.`,
+        text: `Đang ghi nhận đợt đo "${res.experiment_id}" (${scenarioLabel}) cho ${friendlyName}.`,
       });
     } catch (err) {
       setFeedback({
         type: "err",
-        text: err instanceof Error ? err.message : "Không thể bắt đầu phiên đo.",
+        text: err instanceof Error ? err.message : "Không thể bắt đầu đợt đo.",
       });
     }
   };
@@ -60,12 +67,12 @@ export function SessionSettingsPanel({
       await stopMutation.mutateAsync(deviceId);
       setFeedback({
         type: "ok",
-        text: `Đã dừng gắn nhãn phiên đo cho trạm ${deviceId}.`,
+        text: `Đã dừng ghi nhận đợt đo cho ${friendlyName}.`,
       });
     } catch (err) {
       setFeedback({
         type: "err",
-        text: err instanceof Error ? err.message : "Không thể dừng phiên đo.",
+        text: err instanceof Error ? err.message : "Không thể dừng đợt đo.",
       });
     }
   };
@@ -77,7 +84,7 @@ export function SessionSettingsPanel({
     } catch (err) {
       setFeedback({
         type: "err",
-        text: err instanceof Error ? err.message : "Không thể xuất CSV.",
+        text: err instanceof Error ? err.message : "Không thể tải bảng dữ liệu.",
       });
     }
   };
@@ -86,18 +93,18 @@ export function SessionSettingsPanel({
     <div className="space-y-5">
       <div className="border-b border-obs-border pb-3">
         <h3 className="text-sm font-bold text-obs-primary">
-          Phiên đo đạc &amp; Xuất dữ liệu CSV
+          Ghi nhận đợt đo &amp; Tải dữ liệu
         </h3>
         <p className="mt-0.5 text-xs text-obs-secondary">
-          Gắn mã phiên và kịch bản vào dữ liệu gửi về của trạm{" "}
-          <span className="font-mono font-semibold text-obs-primary">{deviceId}</span>
+          Đánh dấu đợt theo dõi và tải bảng số liệu của{" "}
+          <span className="font-semibold text-obs-primary">{friendlyName}</span>
         </p>
       </div>
 
       <form onSubmit={handleStart} className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label className="flex flex-col gap-1.5">
-            <span className="obs-label block">Mã phiên đo</span>
+            <span className="obs-label block">Tên đợt đo</span>
             <input
               type="text"
               required
@@ -106,15 +113,15 @@ export function SessionSettingsPanel({
               pattern="[A-Za-z0-9_-]+"
               value={experimentId}
               onChange={(e) => setExperimentId(e.target.value)}
-              placeholder="vd: dot-do-01"
-              className="h-10 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 font-mono text-sm text-obs-primary"
+              placeholder="vd: DotDo01"
+              className="h-10 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 text-sm text-obs-primary"
             />
           </label>
 
           <div className="flex flex-col gap-1.5">
-            <span className="obs-label block">Nhãn trạng thái kịch bản</span>
+            <span className="obs-label block">Tình huống theo dõi</span>
             <SelectField
-              ariaLabel="Nhãn trạng thái kịch bản"
+              ariaLabel="Tình huống theo dõi"
               value={scenario}
               onChange={(val) => setScenario(val as ExperimentScenario)}
               options={SCENARIO_OPTIONS}
@@ -142,7 +149,7 @@ export function SessionSettingsPanel({
             className="inline-flex items-center gap-2 rounded-obs-md bg-obs-accent px-5 py-3 text-xs font-semibold text-obs-on-accent hover:opacity-90 disabled:opacity-50"
           >
             <Play className="h-3.5 w-3.5" aria-hidden="true" />
-            Bắt đầu gắn nhãn phiên
+            Bắt đầu ghi nhận
           </button>
           <button
             type="button"
@@ -151,7 +158,7 @@ export function SessionSettingsPanel({
             className="inline-flex items-center gap-2 rounded-obs-md border border-obs-border bg-obs-elevated px-4 py-3 text-xs font-medium text-obs-primary hover:border-obs-accent disabled:opacity-50"
           >
             <Square className="h-3.5 w-3.5" aria-hidden="true" />
-            Dừng gắn nhãn
+            Dừng ghi nhận
           </button>
           <button
             type="button"
@@ -159,7 +166,7 @@ export function SessionSettingsPanel({
             className="inline-flex items-center gap-2 rounded-obs-md border border-obs-border bg-obs-elevated px-4 py-3 text-xs font-medium text-obs-primary hover:border-obs-accent"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            Tải CSV trạm này
+            Tải bảng dữ liệu
           </button>
         </div>
       </form>

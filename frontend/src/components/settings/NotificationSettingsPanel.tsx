@@ -20,8 +20,8 @@ interface NotificationSettingsPanelProps {
 }
 
 const SOURCE_LABELS = {
-  db: { text: "Đang lưu trong DB", cls: "border-emerald-200 bg-emerald-50 text-emerald-700" },
-  env: { text: "Biến môi trường (.env)", cls: "border-amber-200 bg-amber-50 text-amber-700" },
+  db: { text: "Đã lưu trên hệ thống", cls: "border-emerald-200 bg-emerald-50 text-emerald-700" },
+  env: { text: "Cấu hình mặc định", cls: "border-amber-200 bg-amber-50 text-amber-700" },
   none: { text: "Chưa cấu hình", cls: "border-obs-border bg-obs-elevated text-obs-secondary" },
 } as const;
 
@@ -96,7 +96,7 @@ export function NotificationSettingsPanel({
       setSmtpPassword("");
       setFeedback({
         type: "ok",
-        text: "Đã lưu cấu hình thông báo vào cơ sở dữ liệu. Backend sẽ sử dụng ngay mà không cần khởi động lại.",
+        text: "Đã lưu cấu hình thông báo thành công. Hệ thống sẽ áp dụng ngay lập tức.",
       });
     } catch (err) {
       setFeedback({
@@ -120,7 +120,7 @@ export function NotificationSettingsPanel({
       setBotToken("");
       setFeedback({
         type: "ok",
-        text: "Đã xoá Telegram Bot Token đã lưu trong DB.",
+        text: "Đã xoá mã kết nối Telegram đã lưu.",
       });
     } catch (err) {
       setFeedback({
@@ -177,10 +177,10 @@ export function NotificationSettingsPanel({
         <div className="flex items-center justify-between gap-3">
           <div>
             <div className="text-xs font-semibold text-obs-primary">
-              Kênh Telegram Bot
+              Kênh thông báo Telegram
             </div>
             <div className="text-[11px] text-obs-secondary">
-              Tự động gửi tin nhắn khi mực nước hoặc dự báo AI chạm ngưỡng cảnh báo / tràn
+              Tự động gửi tin nhắn khi mực nước hoặc xu hướng sắp tới chạm ngưỡng cảnh báo / tràn
             </div>
           </div>
           <label className="inline-flex items-center gap-2 text-xs font-medium text-obs-primary">
@@ -197,7 +197,7 @@ export function NotificationSettingsPanel({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="tg-bot-token" className="obs-label">
-              Telegram Bot Token (API Key)
+              Mã kết nối Bot Telegram
             </label>
             {data?.telegram.token_configured && (
               <div className="flex items-center gap-2">
@@ -268,7 +268,7 @@ export function NotificationSettingsPanel({
           onClick={() => setShowEmailSection((v) => !v)}
           className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-semibold text-obs-primary hover:bg-obs-bg/60"
         >
-          <span>Cấu hình Email SMTP dự phòng (tuỳ chọn)</span>
+          <span>Cấu hình gửi Email dự phòng (tuỳ chọn)</span>
           {showEmailSection ? (
             <ChevronUp className="h-4 w-4 text-obs-secondary" aria-hidden="true" />
           ) : (
@@ -290,7 +290,7 @@ export function NotificationSettingsPanel({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block space-y-1">
-                <span className="obs-label block">SMTP Host</span>
+                <span className="obs-label block">Máy chủ gửi thư</span>
                 <input
                   type="text"
                   value={smtpHost}
@@ -300,7 +300,7 @@ export function NotificationSettingsPanel({
                 />
               </label>
               <label className="block space-y-1">
-                <span className="obs-label block">SMTP Port</span>
+                <span className="obs-label block">Cổng kết nối</span>
                 <input
                   type="number"
                   value={smtpPort}
@@ -310,7 +310,7 @@ export function NotificationSettingsPanel({
                 />
               </label>
               <label className="block space-y-1">
-                <span className="obs-label block">Tài khoản SMTP</span>
+                <span className="obs-label block">Tài khoản gửi thư</span>
                 <input
                   type="text"
                   value={smtpUsername}
@@ -327,7 +327,7 @@ export function NotificationSettingsPanel({
                   placeholder={
                     data?.email.password_configured
                       ? "Đã lưu (để trống nếu giữ nguyên)"
-                      : "App password..."
+                      : "Nhập mật khẩu ứng dụng..."
                   }
                   className="h-9 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 font-mono text-xs text-obs-primary"
                 />

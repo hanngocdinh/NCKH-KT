@@ -126,12 +126,15 @@ export function App() {
   const [selectedDeviceId, setSelectedDeviceId] = useState("");
   const [activeTab, setActiveTab] = useState<TabKey>("history");
   const [activeView, setActiveView] = useState<AppView>(() => {
+    if (!loadUserSession()) return "welcome";
     if (window.location.hash === "#station") return "station";
     if (window.location.hash === "#map") return "map";
     return "welcome";
   });
 
+  const isAuthenticated = Boolean(userSession);
   const isAdmin = userSession?.user.role === "admin";
+  const effectiveView: AppView = isAuthenticated ? activeView : "welcome";
 
   const handleUpdateUserLocation = (next: SavedUserLocation | null) => {
     setUserLocation(next);
@@ -148,10 +151,19 @@ export function App() {
     setUserSession(null);
     saveUserSession(null);
     setSettingsOpen(false);
+    setActiveView("welcome");
+    window.history.replaceState(null, "", "#welcome");
     if (token) {
       void logoutAccount(token);
     }
   };
+
+  useEffect(() => {
+    if (!isAuthenticated && window.location.hash !== "#welcome") {
+      setActiveView("welcome");
+      window.history.replaceState(null, "", "#welcome");
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
     const token = userSession?.token;
@@ -175,6 +187,10 @@ export function App() {
   }, []);
 
   const handleChangeView = (nextView: AppView) => {
+    if (!isAuthenticated && nextView !== "welcome") {
+      setAuthModalOpen(true);
+      return;
+    }
     setActiveView(nextView);
     const hash =
       nextView === "station"
@@ -195,7 +211,7 @@ export function App() {
 
   const bootstrap = bootstrapQuery.data;
   const canQueryProtected = Boolean(
-    bootstrap && (bootstrap.public_read || auth?.key || isAdmin),
+    isAuthenticated && bootstrap && (bootstrap.public_read || auth?.key || isAdmin),
   );
 
   const stationsQuery = useStations(auth, canQueryProtected);
@@ -252,10 +268,6 @@ export function App() {
     stationConfigQuery.error,
   ].some((err) => err instanceof ApiError && err.status === 401);
 
-  const requiresInitialAuth = Boolean(
-    bootstrap && !bootstrap.public_read && !auth?.key && !isAdmin,
-  );
-
   const { streamState } = useTelemetryStream(
     activeDeviceId,
     preferences.historyLimit,
@@ -283,7 +295,7 @@ export function App() {
   useAlertEscalationSound(
     activeDeviceId,
     isStale ? null : latest?.alert_level ?? null,
-    preferences.soundAlert,
+    isAuthenticated && preferences.soundAlert,
   );
 
   const { selected: activeForecasts } = useMemo(
@@ -326,13 +338,13 @@ export function App() {
     (!authFailed ? snapshotQuery.error ?? historyQuery.error : null);
 
   const tabs = [
-    { key: "history", label: "Lịch sử dữ liệu", Icon: Database },
+    { key: "history", label: "Lịch sử theo dõi", Icon: Database },
     {
       key: "stations",
-      label: `Thiết bị (${stationsQuery.data?.items.length ?? 0})`,
+      label: `Các điểm đo (${stationsQuery.data?.items.length ?? 0})`,
       Icon: Activity,
     },
-    { key: "tech", label: "Thông số kỹ thuật", Icon: Cpu },
+    { key: "tech", label: "Thông tin hệ thống", Icon: Cpu },
   ] as const;
 
   const isModelReady = Boolean(
@@ -344,7 +356,7 @@ export function App() {
   return (
     <div className="min-h-screen bg-obs-bg text-obs-primary transition-colors">
       <Header
-        activeView={activeView}
+        activeView={effectiveView}
         onChangeView={handleChangeView}
         deviceId={activeDeviceId}
         stations={stationsQuery.data?.items ?? []}
@@ -361,8 +373,9 @@ export function App() {
         onOpenSettings={() => openSettingsAt("thresholds")}
       />
 
-      {activeView === "welcome" ? (
+      {effectiveView === "welcome" ? (
         <WelcomeView
+          currentUser={userSession?.user ?? null}
           deviceId={activeDeviceId}
           stationDisplayName={stationNames[activeDeviceId]}
           stations={mapStationsQuery.data?.items ?? []}
@@ -376,10 +389,11 @@ export function App() {
           warningLevelCm={warningLevelCm}
           overflowLevelCm={overflowLevelCm}
           runtimeMode={bootstrap?.runtime_mode ?? "demo"}
+          onOpenAuth={() => setAuthModalOpen(true)}
           onOpenMap={() => handleChangeView("map")}
           onOpenStationDetail={() => handleChangeView("station")}
         />
-      ) : activeView === "map" ? (
+      ) : effectiveView === "map" ? (
         <FloodMapView
           stations={mapStationsQuery.data?.items ?? []}
           activeDeviceId={activeDeviceId}
@@ -492,6 +506,7 @@ export function App() {
             {activeTab === "stations" && (
               <StationsTab
                 stations={stationsQuery.data?.items ?? []}
+                stationNames={stationNames}
                 selectedDeviceId={activeDeviceId}
                 onSelect={(id) => {
                   setSelectedDeviceId(id);
@@ -521,7 +536,7 @@ export function App() {
       />
 
       <AuthModal
-        open={authModalOpen || requiresInitialAuth}
+        open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onSuccess={handleLoginSuccess}
       />

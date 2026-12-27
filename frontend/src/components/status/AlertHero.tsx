@@ -49,9 +49,9 @@ function describeModelStatus(
   inferenceStatus: string | undefined,
   modelReady: boolean,
 ): string {
-  if (inferenceStatus === "ready") return "SẴN SÀNG";
-  if (inferenceStatus === "warming_up") return "KHỞI ĐỘNG";
-  return modelReady ? "CHỜ MẪU" : "CHƯA NẠP";
+  if (inferenceStatus === "ready") return "Sẵn sàng";
+  if (inferenceStatus === "warming_up") return "Đang khởi động";
+  return modelReady ? "Đang chờ dữ liệu" : "Chưa sẵn sàng";
 }
 
 export function AlertHero({ latest, modelReady, status }: AlertHeroProps) {
@@ -61,8 +61,8 @@ export function AlertHero({ latest, modelReady, status }: AlertHeroProps) {
     latest?.server_timestamp ?? latest?.timestamp,
     nowMs,
   );
-  const qualityText = !latest ? "CHƯA CÓ" : latest.stale ? "ĐÃ CŨ" :
-    latest.quality_status === "valid" ? "HỢP LỆ" : "CẦN KIỂM TRA";
+  const qualityText = !latest ? "Chưa có" : latest.stale ? "Đã cũ" :
+    latest.quality_status === "valid" ? "Đạt chuẩn" : "Cần kiểm tra";
 
   return (
     <section
@@ -70,14 +70,14 @@ export function AlertHero({ latest, modelReady, status }: AlertHeroProps) {
       className={`flex h-full flex-col justify-between gap-3 rounded-obs-lg border border-obs-border border-l-3 bg-obs-surface p-4 ${stripe}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="obs-label">Tình trạng tại trạm</span>
+        <span className="obs-label">Tình trạng tại điểm đo</span>
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded-obs-sm border border-obs-border bg-obs-elevated px-2 py-0.5 font-mono text-[10px] text-obs-secondary">
-            MẪU: <strong className="text-obs-primary">{qualityText}</strong>
+          <span className="rounded-obs-sm border border-obs-border bg-obs-elevated px-2 py-0.5 text-[11px] text-obs-secondary">
+            Số liệu: <strong className="font-semibold text-obs-primary">{qualityText}</strong>
           </span>
-          <span className="rounded-obs-sm border border-obs-border bg-obs-elevated px-2 py-0.5 font-mono text-[10px] text-obs-secondary">
-            AI:{" "}
-            <strong className="text-obs-primary">
+          <span className="rounded-obs-sm border border-obs-border bg-obs-elevated px-2 py-0.5 text-[11px] text-obs-secondary">
+            Dự báo:{" "}
+            <strong className="font-semibold text-obs-primary">
               {describeModelStatus(latest?.inference?.status, modelReady)}
             </strong>
           </span>
@@ -86,7 +86,7 @@ export function AlertHero({ latest, modelReady, status }: AlertHeroProps) {
 
       <div className="flex flex-wrap items-center gap-3">
         <div
-          className={`inline-flex items-center gap-1.5 rounded-obs-sm border px-3 py-1.5 font-mono text-xs font-bold tracking-wider uppercase ${badge}`}
+          className={`inline-flex items-center gap-1.5 rounded-obs-sm border px-3 py-1.5 text-xs font-bold ${badge}`}
         >
           <Icon className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{status.label}</span>
@@ -97,16 +97,16 @@ export function AlertHero({ latest, modelReady, status }: AlertHeroProps) {
             {status.title}
           </h2>
           <p className="text-xs text-obs-secondary">
-            <span className="tabular-nums">{latest ? `Mẫu gần nhất: ${updatedText}` : updatedText}</span>
+            <span className="tabular-nums">{latest ? `Cập nhật gần nhất: ${updatedText}` : updatedText}</span>
             {latest?.timestamp ? (
               <>
                 {" · "}
-                <span className="font-mono text-obs-primary">
+                <span className="font-medium tabular-nums text-obs-primary">
                   {formatVnTime(latest.timestamp)}
                 </span>
               </>
             ) : null}
-            {latest?.safety_override ? " · Cảm biến kích hoạt" : ""}
+            {latest?.safety_override ? " · Cảnh báo trực tiếp tại điểm đo" : ""}
           </p>
         </div>
       </div>
