@@ -39,16 +39,16 @@ interface HeaderProps {
 
 function getConnectionBadge(streamState: StreamState, isStale: boolean, hasData: boolean) {
   if (streamState === "error") {
-    return { dot: "bg-red-500", label: "Kết nối gián đoạn", pulse: false };
+    return { dot: "bg-red-500", label: "Mất kết nối server", pulse: false };
   }
   if (streamState === "connected" && isStale) {
-    return { dot: "bg-amber-500", label: "Chờ số đo mới", pulse: false };
+    return { dot: "bg-amber-500", label: "Mất tín hiệu ESP32", pulse: false };
   }
   if (streamState === "connected" && !hasData) {
-    return { dot: "bg-amber-500", label: "Đã kết nối, chờ số đo", pulse: false };
+    return { dot: "bg-amber-500", label: "Chưa có ESP32 gửi dữ liệu", pulse: false };
   }
   if (streamState === "connected") {
-    return { dot: "bg-emerald-500", label: "Đang nhận dữ liệu", pulse: true };
+    return { dot: "bg-emerald-500", label: "ESP32 đang kết nối", pulse: true };
   }
   if (streamState === "idle") {
     return { dot: "bg-obs-secondary", label: "Cần đăng nhập", pulse: false };
