@@ -451,7 +451,7 @@ export function App() {
           rainValid={Boolean(latest?.rain_valid)}
           warningLevelCm={warningLevelCm}
           overflowLevelCm={overflowLevelCm}
-          forecasts={liveForecasts}
+          forecasts={activeForecasts}
           isStale={isStale}
           modelReady={isModelReady}
           inferenceStatus={latest?.inference?.status}
@@ -460,7 +460,7 @@ export function App() {
         <LevelChart
           key={activeDeviceId}
           rows={historyRows}
-          activeForecasts={liveForecasts}
+          activeForecasts={activeForecasts}
           warningLevelCm={warningLevelCm}
           overflowLevelCm={overflowLevelCm}
           defaultRange={preferences.defaultChartRange}

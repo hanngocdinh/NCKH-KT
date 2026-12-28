@@ -78,11 +78,13 @@ export function LevelChart({
       className="rounded-obs-lg border border-obs-border bg-obs-surface p-4"
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-baseline gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <h3 className="text-sm font-bold text-obs-primary">
             Diễn biến mực nước &amp; Xu hướng
           </h3>
-          <span className="text-[11px] text-obs-secondary">Giờ Việt Nam</span>
+          <span className="text-[11px] text-obs-secondary">
+            Giờ Việt Nam · Nét liền: Thực tế · Nét đứt (◆): AI dự đoán
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5">

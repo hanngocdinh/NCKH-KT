@@ -118,11 +118,13 @@ export function KpiGrid({
             warningLevelCm !== null &&
             item.level_cm >= warningLevelCm;
 
-          const cardTone = isDanger
-            ? "border-red-300"
-            : isWarn
-              ? "border-amber-300"
-              : "border-obs-border";
+          const cardTone = isStale
+            ? "border-obs-border opacity-80"
+            : isDanger
+              ? "border-red-300"
+              : isWarn
+                ? "border-amber-300"
+                : "border-obs-border";
 
           return (
             <div
@@ -130,7 +132,9 @@ export function KpiGrid({
               className={`rounded-obs-lg border bg-obs-surface p-4 ${cardTone}`}
             >
               <div className="flex items-center justify-between">
-                <span className="obs-label">+{formatHorizon(horizon)}</span>
+                <span className="obs-label">
+                  AI dự đoán +{formatHorizon(horizon)}
+                </span>
                 <Sparkles className="h-3.5 w-3.5 text-obs-accent" aria-hidden="true" />
               </div>
               <div className="mt-2 flex items-baseline justify-between gap-1.5">
@@ -174,11 +178,13 @@ export function KpiGrid({
                 )}
               </div>
               <div className="mt-1 text-[11px] text-obs-secondary">
-                {isDanger
-                  ? "Vượt mức tràn"
-                  : isWarn
-                    ? "Vượt cảnh báo"
-                    : "Trong ngưỡng an toàn"}
+                {isStale
+                  ? "Lần dự báo cuối · Chờ dữ liệu mới"
+                  : isDanger
+                    ? "Vượt mức tràn"
+                    : isWarn
+                      ? "Vượt cảnh báo"
+                      : "Trong ngưỡng an toàn"}
               </div>
             </div>
           );
@@ -186,7 +192,7 @@ export function KpiGrid({
       ) : (
         <div className="rounded-obs-lg border border-obs-border bg-obs-surface p-4">
           <div className="flex items-center justify-between">
-            <span className="obs-label">Dự báo mực nước</span>
+            <span className="obs-label">AI dự đoán mực nước</span>
             <Sparkles className="h-3.5 w-3.5 text-obs-accent" aria-hidden="true" />
           </div>
           <div className="font-display mt-2 text-base font-semibold text-obs-secondary">

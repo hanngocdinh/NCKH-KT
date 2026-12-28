@@ -163,7 +163,7 @@ describe("sensorValidity and station config validation", () => {
     expect(option.series).toHaveLength(3);
     expect(option.series[0].data).toHaveLength(1);
     expect(option.series[1].data).toHaveLength(2);
-    expect(option.series[2].name).toBe("Dự báo +15 giây");
+    expect(option.series[2].name).toBe("AI dự đoán +15 giây");
   });
 });
 

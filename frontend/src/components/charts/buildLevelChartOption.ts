@@ -23,7 +23,7 @@ const CHART_PALETTE = {
   warningLabel: "#B45309",
   dangerLine: "#DC2626",
   dangerLabel: "#B91C1C",
-  forecastShades: ["#1C2B33", "#0866FF", "#606770"],
+  forecastShades: ["#7C3AED", "#DB2777", "#EA580C"],
 } as const;
 
 const MAX_VISIBLE_SYMBOLS = 40;
@@ -156,11 +156,17 @@ export function buildLevelChartOption({
   windowSeconds,
 }: BuildChartOptionParams): EChartsCoreOption {
   const palette = CHART_PALETTE;
-  const horizons = Object.keys(activeForecasts)
-    .map(Number)
-    .sort((a, b) => a - b);
-
   const visibleRows = filterRowsByWindow(rows, windowSeconds);
+  const horizonSet = new Set<number>(Object.keys(activeForecasts).map(Number));
+  for (const row of visibleRows) {
+    if (!row.inference) continue;
+    const { selected } = selectModelForecasts(row.inference, { requireReady: false });
+    for (const h of Object.keys(selected)) {
+      horizonSet.add(Number(h));
+    }
+  }
+  const horizons = Array.from(horizonSet).sort((a, b) => a - b);
+
   const { waterPoints, rainPoints, forecastPoints } = extractSeriesPoints(
     visibleRows,
     horizons,
@@ -178,7 +184,7 @@ export function buildLevelChartOption({
 
   const series: Array<Record<string, unknown>> = [
     {
-      name: "Mực nước (cm)",
+      name: "Mực nước thực tế (cm)",
       type: "line",
       smooth: 0.2,
       showSymbol: waterPoints.length <= MAX_VISIBLE_SYMBOLS,
@@ -210,13 +216,15 @@ export function buildLevelChartOption({
     if (points.length === 0) return;
     const color = palette.forecastShades[index % palette.forecastShades.length];
     series.push({
-      name: `Dự báo +${formatHorizon(horizon)}`,
+      name: `AI dự đoán +${formatHorizon(horizon)}`,
       type: "line",
       smooth: 0.2,
-      showSymbol: false,
+      showSymbol: points.length <= MAX_VISIBLE_SYMBOLS,
+      symbol: "diamond",
+      symbolSize: 6,
       data: points,
       itemStyle: { color },
-      lineStyle: { width: 1.75, type: "dashed", color },
+      lineStyle: { width: 2, type: "dashed", color },
     });
   });
 
