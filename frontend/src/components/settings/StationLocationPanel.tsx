@@ -42,6 +42,8 @@ export function StationLocationPanel({
   const placeBoxRef = useRef<HTMLDivElement | null>(null);
   const placeAbortRef = useRef<AbortController | null>(null);
   const skipPlaceSearchRef = useRef(false);
+  const isDirtyRef = useRef(false);
+  const syncedTargetRef = useRef<string | null>(null);
 
   const updateMutation = useUpdateStationLocation(auth);
 
@@ -50,25 +52,45 @@ export function StationLocationPanel({
   }, [deviceId]);
 
   const currentStation = stations.find((s) => s.device_id === targetId);
+  const stationDisplayName = currentStation?.display_name ?? "";
+  const stationLocationDesc = currentStation?.location_desc ?? "";
+  const stationLatStr =
+    typeof currentStation?.latitude === "number"
+      ? String(currentStation.latitude)
+      : "";
+  const stationLngStr =
+    typeof currentStation?.longitude === "number"
+      ? String(currentStation.longitude)
+      : "";
+  const stationSourceType: "real" | "simulated" =
+    currentStation?.source_type === "simulated" ? "simulated" : "real";
 
   useEffect(() => {
-    setDisplayName(currentStation?.display_name ?? "");
-    setLocationDesc(currentStation?.location_desc ?? "");
-    setLatStr(
-      typeof currentStation?.latitude === "number"
-        ? String(currentStation.latitude)
-        : "",
-    );
-    setLngStr(
-      typeof currentStation?.longitude === "number"
-        ? String(currentStation.longitude)
-        : "",
-    );
-    setSourceType(
-      currentStation?.source_type === "simulated" ? "simulated" : "real",
-    );
-    setFeedback(null);
-  }, [currentStation, targetId]);
+    const switchedStation = syncedTargetRef.current !== targetId;
+    if (!switchedStation && isDirtyRef.current) {
+      return;
+    }
+    syncedTargetRef.current = targetId;
+    isDirtyRef.current = false;
+    setDisplayName(stationDisplayName);
+    setLocationDesc(stationLocationDesc);
+    setLatStr(stationLatStr);
+    setLngStr(stationLngStr);
+    setSourceType(stationSourceType);
+    if (switchedStation) {
+      setFeedback(null);
+      setPlaceQuery("");
+      setPlaceResults([]);
+      setPlaceOpen(false);
+    }
+  }, [
+    targetId,
+    stationDisplayName,
+    stationLocationDesc,
+    stationLatStr,
+    stationLngStr,
+    stationSourceType,
+  ]);
 
   // Initialize mini Leaflet picker inside Settings
   useEffect(() => {
@@ -86,6 +108,7 @@ export function StationLocationPanel({
     }).addTo(map);
 
     map.on("click", (e: L.LeafletMouseEvent) => {
+      isDirtyRef.current = true;
       setLatStr(e.latlng.lat.toFixed(6));
       setLngStr(e.latlng.lng.toFixed(6));
       setFeedback(null);
@@ -181,6 +204,7 @@ export function StationLocationPanel({
   const handleSelectPlace = (item: GeocodedPlace) => {
     skipPlaceSearchRef.current = true;
     placeAbortRef.current?.abort();
+    isDirtyRef.current = true;
     setPlaceQuery(item.title);
     setPlaceOpen(false);
     setLatStr(item.lat.toFixed(6));
@@ -204,6 +228,7 @@ export function StationLocationPanel({
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setGpsLoading(false);
+        isDirtyRef.current = true;
         setLatStr(pos.coords.latitude.toFixed(6));
         setLngStr(pos.coords.longitude.toFixed(6));
         setFeedback({
@@ -266,6 +291,7 @@ export function StationLocationPanel({
           source_type: sourceType,
         },
       });
+      isDirtyRef.current = false;
       setFeedback({
         type: "ok",
         text: `Đã lưu vị trí ${formatStationDisplayName(targetId, displayName)} thành công.`,
@@ -317,7 +343,10 @@ export function StationLocationPanel({
             type="text"
             maxLength={120}
             value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
+            onChange={(e) => {
+              isDirtyRef.current = true;
+              setDisplayName(e.target.value);
+            }}
             placeholder="vd: Trạm Cầu Kênh Tẻ"
             className="h-9 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 text-xs text-obs-primary focus:border-obs-accent"
           />
@@ -328,7 +357,10 @@ export function StationLocationPanel({
           <SelectField
             ariaLabel="Nguồn dữ liệu"
             value={sourceType}
-            onChange={(val) => setSourceType(val as "real" | "simulated")}
+            onChange={(val) => {
+              isDirtyRef.current = true;
+              setSourceType(val as "real" | "simulated");
+            }}
             options={[
               { value: "real", label: "Thiết bị thực tế" },
               { value: "simulated", label: "Trạm mô phỏng" },
@@ -343,7 +375,10 @@ export function StationLocationPanel({
             type="text"
             maxLength={240}
             value={locationDesc}
-            onChange={(e) => setLocationDesc(e.target.value)}
+            onChange={(e) => {
+              isDirtyRef.current = true;
+              setLocationDesc(e.target.value);
+            }}
             placeholder="vd: Cống thoát nước cổng sau trường, phường..."
             className="h-9 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 text-xs text-obs-primary focus:border-obs-accent"
           />
@@ -355,7 +390,10 @@ export function StationLocationPanel({
             type="number"
             step="any"
             value={latStr}
-            onChange={(e) => setLatStr(e.target.value)}
+            onChange={(e) => {
+              isDirtyRef.current = true;
+              setLatStr(e.target.value);
+            }}
             placeholder="vd: 16.054407"
             className="h-9 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 font-mono text-xs text-obs-primary focus:border-obs-accent"
           />
@@ -367,7 +405,10 @@ export function StationLocationPanel({
             type="number"
             step="any"
             value={lngStr}
-            onChange={(e) => setLngStr(e.target.value)}
+            onChange={(e) => {
+              isDirtyRef.current = true;
+              setLngStr(e.target.value);
+            }}
             placeholder="vd: 108.202167"
             className="h-9 w-full rounded-obs-md border border-obs-border bg-obs-bg px-3 font-mono text-xs text-obs-primary focus:border-obs-accent"
           />
@@ -398,6 +439,7 @@ export function StationLocationPanel({
               <button
                 type="button"
                 onClick={() => {
+                  isDirtyRef.current = true;
                   setLatStr("");
                   setLngStr("");
                 }}
