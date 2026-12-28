@@ -452,6 +452,7 @@ export function App() {
           warningLevelCm={warningLevelCm}
           overflowLevelCm={overflowLevelCm}
           forecasts={activeForecasts}
+          expectedHorizons={healthQuery.data?.forecast_horizons_seconds}
           isStale={isStale}
           modelReady={isModelReady}
           inferenceStatus={latest?.inference?.status}
