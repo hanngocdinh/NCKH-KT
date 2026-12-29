@@ -36,3 +36,10 @@ Dùng Session pooler cổng 5432 với user `mini_flood_app.PROJECT_REF` như m�
 Xác nhận `GET /api/v2/health` trả về `storage=postgresql`, `notification_worker=true`. Kiểm tra lịch sử ở Cài đặt thông báo bằng tài khoản quản trị. P95 tính trên tối đa 1.000 lượt gửi thành công gần nhất. Theo dõi dung lượng telemetry và inference_runs trên Supabase.
 
 Trên Render Free đặt `MINI_FLOOD_SMTP_BLOCKED=1` để chỉ gửi Telegram. Khi Render ngủ, dữ liệu đã lưu vẫn còn nhưng worker tạm ngừng. Kiểm tra Telegram trực tiếp không phản ánh trạng thái hàng đợi.
+
+## Kiểm thử cảnh báo và lịch kiểm tra Render
+
+- Chạy `python -m pytest -q tests/test_telegram_scenarios.py` để kiểm tra 15 chuyển trạng thái với SQLite tạm và kênh Telegram giả lập. Thời gian và dự báo được điều khiển trong test. CI chạy các test này trước khi build image và không gửi tin thật.
+- Supabase Cron có job `mini-flood-render-health` chạy ở phút 03, 13, 23, 33, 43, 53 mỗi giờ. Job gọi GET `https://mini-flood-latest.onrender.com/api/v2/health` bằng pg_net với timeout 60 giây. Xem trạng thái lịch ở Cron → Jobs. Để xác minh HTTP khi kiểm tra thủ công, chạy `select net.http_get(url := 'https://mini-flood-latest.onrender.com/api/v2/health', timeout_milliseconds := 60000)` rồi tra ID trả về trong `net._http_response` ở giao dịch tiếp theo.
+- Workflow Keep Render Alive dự phòng chạy lệch 5 phút so với Supabase, thử lại khi HTTP 502 và kiểm tra PostgreSQL cùng cờ worker. GitHub có thể trì hoãn lượt chạy theo lịch. Các lần ping không đảm bảo thời gian hoạt động liên tục khi dịch vụ hết hạn mức hoặc đang triển khai.
+- Sau khi đẩy image từ main, workflow dùng `RENDER_DEPLOY_HOOK` nếu đã đặt trong GitHub Actions secrets để yêu cầu triển khai tag SHA vừa build. Khi không có secret này, cần deploy theo SHA trên Render. Không đưa API key quản trị Render vào repo.

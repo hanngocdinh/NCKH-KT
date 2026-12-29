@@ -6,8 +6,27 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
+  alert-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Test alerts and Telegram delivery without network calls
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pytest -q tests/test_telegram_scenarios.py tests/test_mini_flood_notifications.py \
+            tests/test_e2e_alert_delivery.py tests/test_ai_runtime.py tests/test_e2e_iot_flow.py
+
   docker:
+    needs: alert-tests
     runs-on: ubuntu-latest
 
     steps:
@@ -34,3 +53,17 @@ jobs:
             ${{ secrets.DOCKERHUB_USERNAME }}/mini-flood:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Trigger Render for this image when a deploy hook is configured
+        if: github.ref == 'refs/heads/main'
+        env:
+          DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+          IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/mini-flood:${{ github.sha }}
+        run: |
+          if [[ -z "$DEPLOY_HOOK" ]]; then
+            echo "Render deploy hook not configured. Deploy this image manually."
+            exit 0
+          fi
+          [[ "$DEPLOY_HOOK" == https://api.render.com/deploy/* ]]
+          curl -fsS --max-time 60 --get --data-urlencode "imgURL=$IMAGE" \
+            --output /dev/null "$DEPLOY_HOOK"
