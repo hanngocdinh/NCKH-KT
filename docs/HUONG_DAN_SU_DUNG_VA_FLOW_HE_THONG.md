@@ -197,8 +197,8 @@ MINI_FLOOD_DEVICE_KEY=mini-flood-secret-key-2026
 MINI_FLOOD_NOTIFICATION_WORKER=1
 
 # Cấu hình Bot Telegram
-MINI_FLOOD_TELEGRAM_TOKEN=9104094392:AAHhKTk3WyWwmYodgBKDUwZK15uUrjsZxBk
-MINI_FLOOD_TELEGRAM_CHAT_ID=8139226834
+MINI_FLOOD_TELEGRAM_TOKEN=YOUR_TELEGRAM_BOT_TOKEN
+MINI_FLOOD_TELEGRAM_CHAT_ID=YOUR_CHAT_ID
 
 # Thời gian giữ an toàn trước khi hạ mức (giây) - Mặc định 120s
 # Khi demo có thể chỉnh thành 15 để thấy chữ "An toàn" nhanh hơn

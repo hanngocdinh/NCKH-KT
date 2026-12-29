@@ -20,6 +20,8 @@ def isolate_runtime_environment(monkeypatch):
         "MINI_FLOOD_AI_CONFIG",
         "MINI_FLOOD_MODEL_DIR",
         "MINI_FLOOD_DB",
+        "MINI_FLOOD_SMTP_BLOCKED",
+        "MINI_FLOOD_DATABASE_URL",
         "MINI_FLOOD_DEFAULT_DEVICE_ID",
         "MINI_FLOOD_DEVICE_KEY",
         "MINI_FLOOD_NOTIFICATION_WORKER",

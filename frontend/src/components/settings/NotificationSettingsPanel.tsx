@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import {
   useNotificationSettings,
+  useDeliveries,
   usePingTelegram,
   useUpdateNotificationSettings,
 } from "../../api/hooks";
@@ -18,6 +19,15 @@ import type { StoredAuth } from "../../api/types";
 interface NotificationSettingsPanelProps {
   auth: StoredAuth | null;
 }
+
+const deliveryLabels: Record<string, string> = {
+  sent: "Đã gửi", pending: "Chờ gửi", sending: "Đang gửi", failed: "Thất bại",
+  retry: "Chờ thử lại", expired: "Hết hiệu lực", disabled: "Kênh chưa khả dụng",
+  escalation: "Tăng mức", recovery: "Hạ mức", surge_update: "Nước dâng",
+  sensor_overflow: "Chạm mức tràn", reminder: "Nhắc lại", test: "Gửi thử",
+  device_offline: "Mất kết nối", device_recovery: "Đã kết nối lại",
+  sensor_fault: "Lỗi cảm biến", sensor_recovery: "Cảm biến phục hồi",
+};
 
 const SOURCE_LABELS = {
   db: { text: "Đã lưu trên hệ thống", cls: "border-emerald-200 bg-emerald-50 text-emerald-700" },
@@ -28,6 +38,7 @@ const SOURCE_LABELS = {
 export function NotificationSettingsPanel({
   auth,
 }: NotificationSettingsPanelProps) {
+  const deliveries = useDeliveries(auth).data;
   const settingsQuery = useNotificationSettings(auth, true);
   const updateMutation = useUpdateNotificationSettings(auth);
   const pingMutation = usePingTelegram(auth);
@@ -172,6 +183,21 @@ export function NotificationSettingsPanel({
         </span>
       </div>
 
+      {deliveries && (
+        <section className="space-y-2 text-xs text-obs-secondary">
+          {!deliveries.worker && <p className="text-red-700">Đang tắt gửi tự động. Nút thử Telegram chỉ kiểm tra kết nối trực tiếp.</p>}
+          {deliveries.telegram_only && <p>Hệ thống chỉ gửi cảnh báo qua Telegram.</p>}
+          <details>
+            <summary className="cursor-pointer font-semibold">Lịch sử gửi gần đây ({deliveries.items.length})</summary>
+            {deliveries.items.map((item, i) => (
+              <div key={i} className="border-b border-obs-border py-2">
+                <strong>{item.device_id} · {deliveryLabels[item.event_type] ?? item.event_type}</strong>
+                <div>{new Date(item.created_at).toLocaleString("vi-VN")} · {item.channel} · {deliveryLabels[item.status] ?? item.status} · {item.attempt_count} lần thử</div>
+              </div>
+            ))}
+          </details>
+        </section>
+      )}
       {/* Telegram Primary Card */}
       <div className="space-y-3.5 rounded-obs-lg border border-obs-border bg-obs-bg p-4">
         <div className="flex items-center justify-between gap-3">
@@ -261,14 +287,14 @@ export function NotificationSettingsPanel({
         </div>
       </div>
 
-      {/* Collapsible Email SMTP Settings */}
+      {deliveries && !deliveries.telegram_only && (
       <div className="rounded-obs-lg border border-obs-border bg-obs-surface">
         <button
           type="button"
           onClick={() => setShowEmailSection((v) => !v)}
           className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-semibold text-obs-primary hover:bg-obs-bg/60"
         >
-          <span>Cấu hình gửi Email dự phòng (tuỳ chọn)</span>
+          <span>Cấu hình gửi Email (tuỳ chọn)</span>
           {showEmailSection ? (
             <ChevronUp className="h-4 w-4 text-obs-secondary" aria-hidden="true" />
           ) : (
@@ -355,6 +381,7 @@ export function NotificationSettingsPanel({
           </div>
         )}
       </div>
+      )}
 
       {feedback && (
         <p

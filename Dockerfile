@@ -29,6 +29,8 @@ RUN pip install --no-cache-dir \
     "numpy==2.2.6" \
     "pandas==2.2.3" \
     "scikit-learn==1.8.0" \
+    "psycopg[binary,pool]==3.2.13" \
+    "psycopg-pool==3.2.8" \
     "joblib==1.5.3"
 
 COPY mini_flood_api.py ./

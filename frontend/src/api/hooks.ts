@@ -7,6 +7,7 @@ import {
 import {
   fetchBootstrap,
   fetchHealth,
+  fetchDeliveries,
   fetchHistory,
   fetchMapStations,
   fetchNotificationSettings,
@@ -397,4 +398,13 @@ export function useTelemetryStream(
   }, [deviceId, historyLimit, auth?.mode, auth?.key, enabled, queryClient]);
 
   return { streamState, lastEventAt };
+}
+
+export function useDeliveries(auth: StoredAuth | null) {
+  return useQuery({
+    queryKey: ["deliveries", ...getAuthKeyParts(auth)],
+    queryFn: () => fetchDeliveries(auth),
+    refetchInterval: 10_000,
+    retry: false,
+  });
 }

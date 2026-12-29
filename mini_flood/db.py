@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS forecasts (
     alert_level INTEGER NOT NULL,
     main_factor TEXT,
     safety_override INTEGER NOT NULL DEFAULT 0,
+    horizon_unit TEXT NOT NULL DEFAULT 'minutes',
     inference_status TEXT NOT NULL DEFAULT 'warming_up',
     inference_mode TEXT NOT NULL DEFAULT 'model',
     forecasts_json TEXT NOT NULL DEFAULT '{}',
@@ -91,6 +92,8 @@ CREATE TABLE IF NOT EXISTS delivery_attempts (
     status TEXT NOT NULL DEFAULT 'pending',
     next_attempt_at TEXT NOT NULL,
     last_error TEXT,
+    claim_token TEXT,
+    claimed_until TEXT,
     sent_at TEXT,
     UNIQUE(alert_event_id, channel),
     FOREIGN KEY(alert_event_id) REFERENCES alert_events(id)
@@ -141,11 +144,20 @@ class MiniFloodDatabase:
         path: Path | str,
         default_station: dict[str, Any] | None = None,
     ):
-        self.path = Path(path)
+        self.pg = None
+        if isinstance(path, str) and path.startswith(("postgresql://", "postgres://")):
+            if not os.getenv("MINI_FLOOD_ADMIN_PASSWORD"):
+                raise RuntimeError("MINI_FLOOD_ADMIN_PASSWORD is required for PostgreSQL")
+            from .postgres import PostgresStore
+            self.pg = PostgresStore(path)
+        else:
+            self.path = Path(path)
         self.default_station = default_station
         self._transactions = threading.local()
         self.delivery_config = load_notification_config()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.telegram_only = os.getenv("MINI_FLOOD_SMTP_BLOCKED") == "1"
+        if not self.pg:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
         self.initialize()
 
     def _migrate_telemetry_boot_id(self) -> None:
@@ -264,6 +276,10 @@ class MiniFloodDatabase:
         if current is not None:
             yield current
             return
+        if self.pg:
+            with self.pg.connect() as conn:
+                yield conn
+            return
         conn = sqlite3.connect(self.path, timeout=10)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
@@ -278,7 +294,10 @@ class MiniFloodDatabase:
     def atomic(self):
         """One ingestion is committed with all its state/trace, or rolled back for retry."""
         with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            if self.pg:
+                conn.execute("SELECT pg_advisory_xact_lock(724316)")
+            else:
+                conn.execute("BEGIN IMMEDIATE")
             self._transactions.connection = conn
             try:
                 yield
@@ -289,10 +308,11 @@ class MiniFloodDatabase:
                 self._transactions.connection = None
 
     def initialize(self) -> None:
-        self._migrate_telemetry_boot_id()
-        with self.connect() as conn:
-            conn.executescript(SCHEMA)
-        self._migrate_v3_columns()
+        if not self.pg:
+            self._migrate_telemetry_boot_id()
+            with self.connect() as conn:
+                conn.executescript(SCHEMA)
+            self._migrate_v3_columns()
         self._ensure_default_admin()
         if self.default_station:
             self.create_station_config_if_missing(**self.default_station)
@@ -318,10 +338,10 @@ class MiniFloodDatabase:
         with self.connect() as conn:
             conn.execute(
                 """
-                INSERT OR IGNORE INTO station_configs (
+                INSERT INTO station_configs (
                     device_id, overflow_level_cm, warning_margin_cm,
                     hysteresis_cm, recovery_hold_seconds, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(device_id) DO NOTHING
                 """,
                 (
                     device_id, overflow_level_cm, warning_margin_cm,
@@ -462,7 +482,7 @@ class MiniFloodDatabase:
                 FROM station_configs c
                 LEFT JOIN telemetry t ON t.device_id = c.device_id
                 GROUP BY c.device_id
-                ORDER BY last_seen_at IS NULL, last_seen_at DESC, c.device_id ASC
+                ORDER BY MAX(t.server_timestamp) IS NULL, last_seen_at DESC, c.device_id ASC
                 """
             ).fetchall()
         result: list[dict[str, Any]] = []
@@ -481,38 +501,38 @@ class MiniFloodDatabase:
     ) -> tuple[int, bool]:
         now = utc_now().isoformat()
         with self.connect() as conn:
-            try:
-                cur = conn.execute(
-                    """
-                    INSERT INTO telemetry (
-                        device_id, boot_id, sequence_no, experiment_id, scenario, schema_version,
-                        timestamp, server_timestamp,
-                        rain_interval_mm, rain_rate_mmh, water_level_cm,
-                        quality_flags, quality_status, sample_interval_ms, sample_age_ms
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        payload["device_id"], payload.get("boot_id", "legacy"),
-                        payload["sequence_no"], experiment_id, scenario,
-                        payload.get("schema_version", 1), payload["timestamp"], payload.get("server_timestamp", now),
-                        payload["rain_interval_mm"], payload["rain_rate_mmh"], payload["water_level_cm"],
-                        json.dumps(payload.get("quality_flags", []), ensure_ascii=False), quality_status,
-                        payload.get("sample_interval_ms"), payload.get("sample_age_ms", 0),
-                    ),
-                )
-                return int(cur.lastrowid), False
-            except sqlite3.IntegrityError:
-                row = conn.execute(
-                    """SELECT id FROM telemetry
-                       WHERE device_id = ? AND boot_id = ? AND sequence_no = ?""",
-                    (
-                        payload["device_id"], payload.get("boot_id", "legacy"),
-                        payload["sequence_no"],
-                    ),
-                ).fetchone()
-                if row is None:
-                    raise
-                return int(row["id"]), True
+            cur = conn.execute(
+                """
+                INSERT INTO telemetry (
+                    device_id, boot_id, sequence_no, experiment_id, scenario, schema_version,
+                    timestamp, server_timestamp,
+                    rain_interval_mm, rain_rate_mmh, water_level_cm,
+                    quality_flags, quality_status, sample_interval_ms, sample_age_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(device_id, boot_id, sequence_no) DO NOTHING RETURNING id
+                """,
+                (
+                    payload["device_id"], payload.get("boot_id", "legacy"),
+                    payload["sequence_no"], experiment_id, scenario,
+                    payload.get("schema_version", 1), payload["timestamp"], payload.get("server_timestamp", now),
+                    payload["rain_interval_mm"], payload["rain_rate_mmh"], payload["water_level_cm"],
+                    json.dumps(payload.get("quality_flags", []), ensure_ascii=False), quality_status,
+                    payload.get("sample_interval_ms"), payload.get("sample_age_ms", 0),
+                ),
+            )
+            inserted = cur.fetchone()
+            if inserted:
+                return int(inserted["id"]), False
+            row = conn.execute(
+                """SELECT id FROM telemetry
+                   WHERE device_id = ? AND boot_id = ? AND sequence_no = ?""",
+                (
+                    payload["device_id"], payload.get("boot_id", "legacy"),
+                    payload["sequence_no"],
+                ),
+            ).fetchone()
+            if row is None:
+                raise RuntimeError("Missing duplicate telemetry row")
+            return int(row["id"]), True
 
     def get_recent_telemetry(
         self, device_id: str, end_time: datetime, minutes: int = 65, boot_id: str | None = None
@@ -521,13 +541,13 @@ class MiniFloodDatabase:
         with self.connect() as conn:
             sql = """
                 SELECT * FROM telemetry
-                WHERE device_id = ? AND julianday(timestamp) BETWEEN julianday(?) AND julianday(?)
+                WHERE device_id = ? AND timestamp BETWEEN ? AND ?
             """
             params: list[Any] = [device_id, start.isoformat(), end_time.isoformat()]
             if boot_id is not None:
                 sql += " AND boot_id = ?"
                 params.append(boot_id)
-            sql += " ORDER BY julianday(timestamp) ASC, sequence_no ASC"
+            sql += " ORDER BY timestamp ASC, sequence_no ASC"
             rows = conn.execute(sql, params).fetchall()
         return [dict(row) for row in rows]
 
@@ -545,12 +565,20 @@ class MiniFloodDatabase:
         with self.connect() as conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO forecasts (
+                INSERT INTO forecasts (
                     telemetry_id, model_version, features_json,
                     forecast_15m_cm, forecast_30m_cm, alert_level,
                     main_factor, safety_override, inference_status, inference_mode,
                     forecasts_json, upper_bounds_json, ood, created_at, horizon_unit
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seconds')
+                ON CONFLICT(telemetry_id) DO UPDATE SET
+                    model_version=excluded.model_version, features_json=excluded.features_json,
+                    forecast_15m_cm=excluded.forecast_15m_cm, forecast_30m_cm=excluded.forecast_30m_cm,
+                    alert_level=excluded.alert_level, main_factor=excluded.main_factor,
+                    safety_override=excluded.safety_override, inference_status=excluded.inference_status,
+                    inference_mode=excluded.inference_mode, forecasts_json=excluded.forecasts_json,
+                    upper_bounds_json=excluded.upper_bounds_json, ood=excluded.ood,
+                    created_at=excluded.created_at, horizon_unit=excluded.horizon_unit
                 """,
                 (
                     telemetry_id,
@@ -600,7 +628,7 @@ class MiniFloodDatabase:
         with self.connect() as conn:
             row = conn.execute(
                 """
-                SELECT t.*, f.model_version, f.features_json,
+                SELECT t.*, i.trace_json, f.model_version, f.features_json,
                        f.forecast_15m_cm, f.forecast_30m_cm, f.alert_level,
                        f.main_factor, f.safety_override, f.inference_status,
                        f.inference_mode, f.forecasts_json, f.upper_bounds_json, f.ood, f.horizon_unit,
@@ -609,8 +637,9 @@ class MiniFloodDatabase:
                        (c.overflow_level_cm - c.warning_margin_cm) AS warning_level_cm
                 FROM telemetry t
                 LEFT JOIN forecasts f ON f.telemetry_id = t.id
+                LEFT JOIN inference_runs i ON i.telemetry_id = t.id
                 LEFT JOIN station_configs c ON c.device_id = t.device_id
-                WHERE t.device_id = ? ORDER BY julianday(t.timestamp) DESC, t.id DESC LIMIT 1
+                WHERE t.device_id = ? ORDER BY t.timestamp DESC, t.id DESC LIMIT 1
                 """,
                 (device_id,),
             ).fetchone()
@@ -635,7 +664,7 @@ class MiniFloodDatabase:
         with self.connect() as conn:
             rows = conn.execute(
                 """
-                SELECT t.*, f.model_version, f.forecast_15m_cm, f.forecast_30m_cm,
+                SELECT t.*, i.trace_json, f.model_version, f.forecast_15m_cm, f.forecast_30m_cm,
                        f.alert_level, f.main_factor, f.safety_override,
                        f.inference_status, f.inference_mode, f.forecasts_json,
                        f.upper_bounds_json, f.ood, f.horizon_unit,
@@ -643,8 +672,9 @@ class MiniFloodDatabase:
                        (c.overflow_level_cm - c.warning_margin_cm) AS warning_level_cm
                 FROM telemetry t
                 LEFT JOIN forecasts f ON f.telemetry_id = t.id
+                LEFT JOIN inference_runs i ON i.telemetry_id = t.id
                 LEFT JOIN station_configs c ON c.device_id = t.device_id
-                WHERE t.device_id = ? ORDER BY julianday(t.timestamp) DESC, t.id DESC LIMIT ?
+                WHERE t.device_id = ? ORDER BY t.timestamp DESC, t.id DESC LIMIT ?
                 """,
                 (device_id, limit),
             ).fetchall()
@@ -678,10 +708,9 @@ class MiniFloodDatabase:
             )
 
     def _attach_trace(self, item: dict[str, Any]) -> None:
-        with self.connect() as conn:
-            row = conn.execute("SELECT trace_json FROM inference_runs WHERE telemetry_id = ?", (item["id"],)).fetchone()
-        if row is not None:
-            trace = json.loads(row["trace_json"])
+        raw_trace = item.pop("trace_json", None)
+        if raw_trace:
+            trace = json.loads(raw_trace)
             item["inference"] = trace["inference"]
             item["alert_level"] = trace["alert_level"]
             item["alert_label"] = {0: "An toàn", 1: "Cảnh báo", 2: "Nguy hiểm"}.get(item["alert_level"])
@@ -712,22 +741,18 @@ class MiniFloodDatabase:
     ) -> int | None:
         now = utc_now().isoformat()
         with self.connect() as conn:
-            try:
-                cur = conn.execute(
-                    """INSERT INTO alert_events
-                    (telemetry_id, device_id, event_key, event_type, alert_level, message, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (telemetry_id, device_id, event_key, event_type, alert_level, message, now),
-                )
-            except sqlite3.IntegrityError:
-                existing = conn.execute(
-                    "SELECT id FROM alert_events WHERE event_key = ?", (event_key,)
-                ).fetchone()
-                if existing is not None:
-                    return None
-                raise
-            alert_id = int(cur.lastrowid)
+            inserted = conn.execute(
+                """INSERT INTO alert_events
+                (telemetry_id, device_id, event_key, event_type, alert_level, message, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_key) DO NOTHING RETURNING id""",
+                (telemetry_id, device_id, event_key, event_type, alert_level, message, now),
+            ).fetchone()
+            if not inserted:
+                return None
+            alert_id = int(inserted["id"])
             for channel in channels:
+                if self.telegram_only and channel != "telegram":
+                    continue
                 conn.execute(
                     """INSERT INTO delivery_attempts
                     (alert_event_id, channel, attempt_count, status, next_attempt_at)
@@ -741,15 +766,21 @@ class MiniFloodDatabase:
         stamp = now.isoformat()
         cutoff = (now - timedelta(seconds=self.delivery_config.message_ttl_seconds)).isoformat()
         with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            if self.pg:
+                conn.execute("SELECT pg_advisory_xact_lock(724317)")
+            else:
+                conn.execute("BEGIN IMMEDIATE")
             conn.execute("""UPDATE delivery_attempts SET status='retry', claim_token=NULL, claimed_until=NULL
                 WHERE status='sending' AND claimed_until <= ?""", (stamp,))
             conn.execute("""UPDATE delivery_attempts SET status='expired'
-                WHERE status IN ('pending','retry') AND alert_event_id IN (
-                    SELECT a.id FROM alert_events a WHERE a.event_type IN ('escalation','recovery','reminder','sensor_overflow')
+                WHERE status IN ('pending','retry') AND EXISTS (
+                    SELECT 1 FROM alert_events a WHERE a.id=delivery_attempts.alert_event_id
                     AND (a.created_at < ? OR EXISTS (
                         SELECT 1 FROM alert_events b WHERE b.device_id=a.device_id AND b.id>a.id
-                        AND b.event_type IN ('escalation','recovery','reminder','sensor_overflow'))))""", (cutoff,))
+                        AND ((a.event_type IN ('escalation','recovery','reminder','sensor_overflow','surge_update')
+                              AND b.event_type IN ('escalation','recovery','reminder','sensor_overflow','surge_update'))
+                          OR (a.event_type IN ('sensor_fault','sensor_recovery') AND b.event_type IN ('sensor_fault','sensor_recovery'))
+                          OR (a.event_type IN ('device_offline','device_recovery') AND b.event_type IN ('device_offline','device_recovery'))))))""", (cutoff,))
             row = conn.execute("""SELECT d.*, a.message FROM delivery_attempts d
                 JOIN alert_events a ON a.id=d.alert_event_id
                 WHERE d.status IN ('pending','retry') AND d.next_attempt_at <= ?
@@ -814,7 +845,7 @@ class MiniFloodDatabase:
                 FROM station_configs c
                 LEFT JOIN telemetry t ON t.device_id = c.device_id
                 GROUP BY c.device_id
-                ORDER BY last_seen_at IS NULL, last_seen_at DESC, c.device_id ASC
+                ORDER BY MAX(t.server_timestamp) IS NULL, last_seen_at DESC, c.device_id ASC
                 """
             ).fetchall()
         return [dict(row) for row in rows]
@@ -827,9 +858,10 @@ class MiniFloodDatabase:
                 FROM delivery_attempts d
                 JOIN alert_events a ON a.id = d.alert_event_id
                 LEFT JOIN telemetry t ON t.id = a.telemetry_id
-                WHERE d.status = 'sent' AND d.sent_at IS NOT NULL
+                WHERE d.status = 'sent' AND d.sent_at IS NOT NULL ORDER BY d.sent_at DESC LIMIT 1000
                 """
             ).fetchall()
+            total = conn.execute("SELECT COUNT(*) AS n FROM delivery_attempts WHERE status='sent'").fetchone()["n"]
         values = sorted(
             max(0.0, (datetime.fromisoformat(row["sent_at"]) - datetime.fromisoformat(row["created_at"])).total_seconds())
             for row in rows
@@ -844,7 +876,7 @@ class MiniFloodDatabase:
                               and "clock_invalid" not in row["quality_flags"])
             channels[channel] = {"measured_sent_count": len(observed),
                 "measurement_to_provider_p95_seconds": round(observed[max(0, __import__('math').ceil(len(observed) * .95) - 1)], 3) if observed else None}
-        return {"sent_count": len(values), "p95_seconds": round(values[index], 3), "channels": channels}
+        return {"sent_count": total, "sample_size": len(values), "p95_seconds": round(values[index], 3), "channels": channels}
 
     def experiment_rows(self, device_id: str | None = None) -> list[dict[str, Any]]:
         sql = """
@@ -943,6 +975,9 @@ class MiniFloodDatabase:
         }
 
     def get_effective_email_config(self) -> dict[str, Any]:
+        if self.telegram_only:
+            return dict(enabled=False, smtp_host="", smtp_port=587, smtp_username="", smtp_password="",
+                        email_to="", email_from="", source="none", updated_at=None)
         row = self.get_notification_channel("email")
         env_host = os.getenv("MINI_FLOOD_SMTP_HOST", "").strip()
         env_port = int(os.getenv("MINI_FLOOD_SMTP_PORT", "587"))
@@ -1117,9 +1152,9 @@ class MiniFloodDatabase:
             salt, pw_hash = self._hash_password(default_pass)
             conn.execute(
                 """
-                INSERT OR IGNORE INTO users (
+                INSERT INTO users (
                     username, display_name, role, password_salt, password_hash, created_at
-                ) VALUES (?, ?, 'admin', ?, ?, ?)
+                ) VALUES (?, ?, 'admin', ?, ?, ?) ON CONFLICT(username) DO NOTHING
                 """,
                 (default_user, "Quản trị viên", salt, pw_hash, utc_now().isoformat()),
             )
@@ -1173,11 +1208,11 @@ class MiniFloodDatabase:
                 """
                 INSERT INTO users (
                     username, display_name, role, password_salt, password_hash, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?) RETURNING id
                 """,
                 (clean_username, clean_name, clean_role, salt, pw_hash, now_iso),
             )
-            user_id = int(cur.lastrowid)
+            user_id = int(cur.fetchone()["id"])
         return {
             "id": user_id,
             "username": clean_username,

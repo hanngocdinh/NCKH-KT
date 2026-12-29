@@ -9,7 +9,7 @@ from .ai_settings import FEATURE_NAMES
 from .broadcaster import TelemetryBroadcaster
 from .config import MiniFloodSettings
 from .db import MiniFloodDatabase, utc_now
-from .features import build_features, identify_main_factor, sensor_validity
+from .features import TIME_INVALID_FLAGS, build_features, identify_main_factor, sensor_validity
 from .models import ALERT_LABELS, MiniFloodModelRegistry
 from .notifications import AlertManager, DeliveryWorker
 from .schemas import TelemetryPayload
@@ -73,7 +73,7 @@ class MiniFloodService:
         item.update(timestamp=measured.isoformat(), server_timestamp=received.isoformat(),
                     quality_flags=list(dict.fromkeys(flags)))
         water_valid, rain_valid = sensor_validity(item)
-        fresh = not ({"clock_invalid", "stale_timestamp", "timestamp_in_future", "out_of_order"} & set(flags))
+        fresh = not (TIME_INVALID_FLAGS & set(flags))
         quality = "valid" if fresh and water_valid and rain_valid else "stale" if "stale_timestamp" in flags else "invalid"
         item["quality_status"] = quality
         experiment = self.db.get_state(f"active_experiment:{payload.device_id}", {"experiment_id": "unassigned", "scenario": None})
@@ -98,14 +98,6 @@ class MiniFloodService:
                 self.db.set_state(overflow_key, True)
             elif payload.water_level_cm < station["overflow_level_cm"] - station["hysteresis_cm"]:
                 self.db.set_state(overflow_key, False)
-        factor = "Chưa có đánh giá AI"
-        if sensor_override:
-            factor = "Mực nước hiện tại đã vượt mức tràn"
-            source = "sensor_rule"
-            level, _ = self.alerts.evaluate(
-                telemetry_id, payload.device_id, measured.isoformat(),
-                {}, {"water_level_cm": payload.water_level_cm},
-                station, factor, alert_source=source, sensor_entering=not was_overflowing)
         feature_started = perf_counter()
         features = None
         if not fresh or not water_valid or not rain_valid:
@@ -125,21 +117,41 @@ class MiniFloodService:
                 entry["target_timestamp"] = (measured + timedelta(seconds=entry["horizon_seconds"])).isoformat()
         forecasts = {entry["horizon_seconds"]: entry["level_cm"] for entry in inference["forecasts"]}
         available = [value for value in forecasts.values() if value is not None]
-        partial_level = (2 if available and max(available) >= station["overflow_level_cm"] else
-                         1 if available and max(available) >= station["warning_level_cm"] else 0)
-        if not sensor_override and fresh and (inference["status"] == "ready" or
-                        (available and partial_level > (level if level is not None else 0))):
-            factor = identify_main_factor(features, self.config)
-            source = "model"
+        # A valid measurement sets the minimum severity. Only a complete forecast
+        # can release a held alert. Evaluate once even when both sources trigger.
+        warning, overflow = station["warning_level_cm"], station["overflow_level_cm"]
+        measured_warning = fresh and water_valid and payload.water_level_cm >= warning
+        predicted = max(available, default=float("-inf"))
+        forecast_level = 2 if predicted >= overflow else 1 if predicted >= warning else 0
+        ready = inference["status"] == "ready" and bool(available)
+        measured_level = 2 if sensor_override else 1 if measured_warning else 0
+        raw_level = max(measured_level, forecast_level)
+        if fresh and water_valid and (ready or measured_warning or forecast_level > (level or 0)):
+            direct = measured_warning and measured_level >= forecast_level
+            source = "sensor_rule" if direct else "model"
+            if direct:
+                factor = "Mực nước đã chạm hoặc vượt mức tràn" if sensor_override else "Mực nước đã đạt ngưỡng cảnh báo"
+            else:
+                factor = identify_main_factor(features, self.config)
             level, _ = self.alerts.evaluate(
-                telemetry_id, payload.device_id, measured.isoformat(), forecasts, features,
-                station, factor, alert_source=source)
-        elif not sensor_override:
+                telemetry_id, payload.device_id, measured.isoformat(), forecasts,
+                features or {"water_level_cm": payload.water_level_cm},
+                station, factor, alert_source=source,
+                sensor_entering=sensor_override and not was_overflowing, allow_release=ready)
+            if level > raw_level:
+                source = "held"
+                factor = "Chưa đủ điều kiện hạ mức cảnh báo"
+        else:
             factor = "Chưa có kết quả AI hợp lệ: " + inference["status"]
-            # Interrupt recovery holds when no valid prediction exists.
             if fresh and previous:
                 previous.update(recovery_started_at=None, recovery_from_level=None)
                 self.db.set_state(state_key, previous)
+            # Never label an invalid sample as safe or backfill an old sample
+            # with today's alert. Preserve active warnings on live feed only.
+            if not fresh or not level:
+                level, source = None, None
+            else:
+                source = "held"
 
         inference["ingest_ms"] = (perf_counter() - started) * 1000
         trace = {

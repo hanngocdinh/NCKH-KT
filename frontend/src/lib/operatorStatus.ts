@@ -25,13 +25,17 @@ export function getOperatorStatus(latest: TelemetryItem | null): OperatorStatus 
   if (latest.alert_level === 2) return {
     state: "danger",
     label: "Nguy hiểm",
-    title: "Mực nước đã tới mức nguy hiểm",
+    title: latest.alert_source === "held" ? "Chưa đủ điều kiện hạ mức nguy hiểm"
+      : latest.safety_override || latest.alert_source === "sensor_rule"
+        ? "Mực nước đã đạt mức tràn" : "Dự báo mực nước có thể đạt mức tràn",
     action: "Kiểm tra hiện trường ngay và thực hiện quy trình ứng phó của đơn vị.",
   };
   if (latest.alert_level === 1) return {
     state: "warning",
     label: "Cảnh báo",
-    title: "Mực nước đang ở mức cảnh báo",
+    title: latest.alert_source === "held" ? "Đang duy trì mức cảnh báo"
+      : latest.alert_source === "model" ? "Dự báo mực nước có thể đạt ngưỡng cảnh báo"
+        : "Mực nước đang ở mức cảnh báo",
     action: "Theo dõi sát diễn biến và chuẩn bị phương án ứng phó.",
   };
   if (latest.alert_level === 0) return {

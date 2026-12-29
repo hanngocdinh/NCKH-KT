@@ -184,3 +184,11 @@ describe("operator status", () => {
     expect(getOperatorStatus({ ...sample, alert_level: 0 }).state).toBe("normal");
   });
 });
+
+it("distinguishes forecast, held and measured danger", () => {
+  const sample = {device_id: "a", timestamp: "", quality_status: "valid", rain_rate_mmh: 0,
+    water_level_cm: 12, alert_level: 2};
+  expect(getOperatorStatus({...sample, alert_source: "model"}).title).toContain("Dự báo");
+  expect(getOperatorStatus({...sample, alert_source: "held"}).title).toContain("Chưa đủ");
+  expect(getOperatorStatus({...sample, water_level_cm: 40, safety_override: true}).title).toContain("đã đạt");
+});

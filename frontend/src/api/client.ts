@@ -293,3 +293,12 @@ export async function downloadExperimentsCsv(
   anchor.remove();
   URL.revokeObjectURL(url);
 }
+
+export function fetchDeliveries(auth: StoredAuth | null) {
+  return requestJson<{
+    worker: boolean;
+    telegram_only: boolean;
+    items: Array<{device_id: string; event_type: string; created_at: string;
+      channel: string; status: string; attempt_count: number}>;
+  }>("/notifications/deliveries", {}, auth);
+}

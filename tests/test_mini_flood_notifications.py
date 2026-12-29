@@ -168,3 +168,43 @@ def test_surge_update_when_water_rises_further(tmp_path, monkeypatch):
     level, recovery_id = evaluate(manager, "2026-10-17T09:03:00+07:00", 37, features=dict(FEATURES, water_level_cm=37))
     assert level == 1
     assert recovery_id is not None
+
+
+def test_forecast_only_danger_and_recovery_text(tmp_path, monkeypatch):
+    monkeypatch.setenv("MINI_FLOOD_SURGE_COOLDOWN_SECONDS", "0")
+    db = MiniFloodDatabase(tmp_path / "alerts.sqlite3")
+    manager = AlertManager(db, MiniFloodSettings())
+    evaluate(manager, "2026-10-17T09:00:00+07:00", 42, dict(FEATURES, water_level_cm=10))
+    assert evaluate(manager, "2026-10-17T09:00:31+07:00", 42, dict(FEATURES, water_level_cm=16)) == (2, None)
+    evaluate(manager, "2026-10-17T09:00:40+07:00", 35)
+    level, event = evaluate(manager, "2026-10-17T09:02:40+07:00", 35)
+    assert level == 1 and event
+    message = db.claim_delivery()["message"]
+    assert "Trạm: device" in message and "Vẫn ở mức cảnh báo" in message
+    assert "an toàn" not in message
+
+
+def test_superseded_surge_and_offline_are_not_sent(tmp_path):
+    db = MiniFloodDatabase(tmp_path / "alerts.sqlite3")
+    for kind in ("surge_update", "device_offline", "recovery", "device_recovery"):
+        db.enqueue_alert(None, "d", kind, kind, 1, kind, ("telegram",))
+    assert db.claim_delivery()["message"] == "recovery"
+    assert db.claim_delivery()["message"] == "device_recovery"
+    assert db.claim_delivery() is None
+
+
+def test_zero_hold_releases_immediately(tmp_path):
+    db = MiniFloodDatabase(tmp_path / "alerts.sqlite3")
+    manager = AlertManager(db, MiniFloodSettings())
+    evaluate(manager, "2026-10-17T09:00:00+07:00", 35)
+    assert manager.evaluate(None, "device", "2026-10-17T09:00:05+07:00",
+                            {15: 10}, FEATURES, dict(STATION, recovery_hold_seconds=0), "test")[0] == 0
+
+
+def test_telegram_only_does_not_queue_email(tmp_path, monkeypatch):
+    monkeypatch.setenv("MINI_FLOOD_SMTP_BLOCKED", "1")
+    db = MiniFloodDatabase(tmp_path / "telegram.sqlite3")
+    db.enqueue_alert(None, "d", "test", "test", 1, "test")
+    assert db.claim_delivery()["channel"] == "telegram"
+    assert db.claim_delivery() is None
+    assert not db.get_effective_email_config()["enabled"]

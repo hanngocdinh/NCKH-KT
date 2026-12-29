@@ -81,6 +81,8 @@ def create_app(
         stop_event.set()
         if worker:
             worker.join(timeout=2)
+        if service.db.pg:
+            service.db.pg.pool.close()
         mdns_stop_event.set()
         if mdns_thread:
             # Registration/unregistration may be stuck inside the third-party
@@ -169,6 +171,8 @@ def create_app(
             "model_errors": service.registry.errors,
             "selected_models": service.registry.selected_models,
             "database": service.db.counts(),
+            "storage": "postgresql" if service.db.pg else "sqlite",
+            "notification_worker": resolved.notification_worker_enabled,
             "notification_latency": service.db.delivery_latency(),
             "active_subscribers": service.broadcaster.subscriber_count,
         }
@@ -270,7 +274,7 @@ def create_app(
 
     @api.get(
         "/api/v2/notifications/config",
-        dependencies=[Depends(require_dashboard_read)],
+        dependencies=[Depends(require_dashboard_write)],
     )
     def get_notification_config() -> dict:
         return service.db.get_public_notification_settings()
@@ -281,6 +285,20 @@ def create_app(
     )
     def update_notification_config(request: NotificationSettingsUpdate) -> dict:
         return service.db.update_notification_settings(**request.model_dump())
+
+    @api.get("/api/v2/notifications/deliveries", dependencies=[Depends(require_dashboard_write)])
+    def deliveries() -> dict:
+        with service.db.connect() as conn:
+            rows = conn.execute("""
+                SELECT a.device_id, a.event_type, a.created_at, d.channel, d.status, d.attempt_count
+                FROM delivery_attempts d JOIN alert_events a ON a.id=d.alert_event_id
+                ORDER BY d.id DESC LIMIT 12
+            """).fetchall()
+        return {
+            "worker": resolved.notification_worker_enabled,
+            "telegram_only": service.db.telegram_only,
+            "items": [dict(row) for row in rows],
+        }
 
     @api.post(
         "/api/v2/notifications/telegram/ping",

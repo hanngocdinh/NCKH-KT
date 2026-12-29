@@ -63,7 +63,7 @@ def send_telegram(
             return True, ""
         return False, f"HTTP {response.status_code}: {response.text[:200]}"
     except requests.RequestException as exc:
-        return False, str(exc)
+        return False, type(exc).__name__
 
 
 def check_telegram_connection(
@@ -97,7 +97,7 @@ def check_telegram_connection(
             return True, f"Kết nối và gửi tin nhắn thành công tới Bot @{bot_name} (Chat ID: {resolved_chat_id})"
         return False, f"Lỗi gửi tin tới Chat ID (HTTP {send_resp.status_code}): {send_resp.text[:200]}"
     except requests.RequestException as exc:
-        return False, f"Lỗi mạng khi kết nối Telegram: {exc}"
+        return False, f"Lỗi mạng khi kết nối Telegram: {type(exc).__name__}"
 
 
 def send_email(message: str, *, smtp_config: dict | None = None) -> tuple[bool, str]:
@@ -232,6 +232,7 @@ class AlertManager:
         main_factor: str,
         event_type: str,
         alert_source: str = "model",
+        device_id: str = "",
     ) -> str:
         icon_map = {0: "🟢", 1: "🟡", 2: "🔴"}
         icon = icon_map.get(alert_level, "⚪")
@@ -239,9 +240,18 @@ class AlertManager:
         if event_type == "surge_update":
             heading = "🔴 CẬP NHẬT: NƯỚC TIẾP TỤC DÂNG CAO"
             conclusion = "🔴 Kết luận: Nước tiếp tục dâng sâu vượt mức tràn! Khẩn trương di dời tài sản và ứng phó khẩn cấp."
+        elif event_type == "recovery" and alert_level == 1:
+            heading = "🟡 HẠ TỪ NGUY HIỂM XUỐNG CẢNH BÁO"
+            conclusion = "🟡 Vẫn ở mức cảnh báo. Tiếp tục theo dõi mực nước."
         elif event_type == "recovery":
             heading = "🟢 TRẠNG THÁI ĐÃ HẠ MỨC"
             conclusion = "🟢 Kết luận: Mực nước đã hạ về mức an toàn và duy trì ổn định."
+        elif alert_source == "held":
+            heading = f"{icon} ĐANG DUY TRÌ MỨC {ALERT_LABELS[alert_level].upper()}"
+            conclusion = "Chưa đủ điều kiện hạ mức. Cần kiểm tra số đo và dự báo mới."
+        elif alert_level == 2 and features["water_level_cm"] >= station["overflow_level_cm"]:
+            heading = "🔴 MỰC NƯỚC ĐÃ ĐẠT MỨC TRÀN"
+            conclusion = "🔴 Số đo thực tế đã chạm hoặc vượt mức tràn."
         elif alert_level == 2:
             heading = "🔴 CẢNH BÁO NGUY CƠ NGẬP (NGUY HIỂM)"
             conclusion = "🔴 Kết luận: Nguy cơ ngập tràn rất cao! Cần kích hoạt phương án ứng phó khẩn cấp."
@@ -260,6 +270,9 @@ class AlertManager:
                 "[GIÁM SÁT MỰC NƯỚC]",
                 "",
                 heading,
+                f"Trạm: {station.get('display_name') or device_id} ({device_id})"
+                if station.get("display_name") else f"Trạm: {device_id}",
+                "Loại trạm: Mô phỏng" if station.get("source_type") == "simulated" else "Loại trạm: Thực",
                 f"Trạng thái: {icon} {ALERT_LABELS[alert_level]}",
                 f"Nguồn cảnh báo: {alert_source}",
                 f"Model: {self.model_version}",
@@ -285,6 +298,7 @@ class AlertManager:
         main_factor: str,
         alert_source: str = "model",
         sensor_entering: bool = False,
+        allow_release: bool = True,
     ) -> tuple[int, int | None]:
         state_key = f"alert_state:{device_id}"
         state = self.db.get_state(
@@ -298,12 +312,10 @@ class AlertManager:
             },
         )
         previous = int(state.get("alert_level", 0))
-        values = [float(features["water_level_cm"])] if alert_source == "sensor_rule" else []
-        controlling_forecasts = forecasts if alert_source == "model" else {}
-        values.extend(float(value) for value in controlling_forecasts.values() if value is not None)
-        if not values:
+        values = [float(value) for value in forecasts.values() if value is not None]
+        if not values and alert_source == "model":
             raise ValueError("Cannot evaluate model alert without a model prediction")
-        controlling_level = max(values)
+        controlling_level = max([float(features["water_level_cm"]), *values])
         warning = float(station["warning_level_cm"])
         overflow = float(station["overflow_level_cm"])
         if controlling_level >= overflow:
@@ -326,14 +338,18 @@ class AlertManager:
             state["recovery_from_level"] = None
             if current == 2:
                 state["last_danger_water_level"] = float(features.get("water_level_cm", controlling_level))
-        elif raw_level < previous:
+        elif raw_level < previous and allow_release:
             boundary = overflow if previous == 2 else warning
             release_level = boundary - float(station["hysteresis_cm"])
             started_raw = state.get("recovery_started_at")
             recovery_from = state.get("recovery_from_level")
             if controlling_level < release_level:
                 state["last_danger_water_level"] = None
-                if started_raw is None or recovery_from != previous:
+                if station["recovery_hold_seconds"] == 0:
+                    current = previous - 1
+                    event_type = "recovery"
+                    state.update(recovery_started_at=None, recovery_from_level=None)
+                elif started_raw is None or recovery_from != previous:
                     state["recovery_started_at"] = now.isoformat()
                     state["recovery_from_level"] = previous
                 else:
@@ -361,7 +377,9 @@ class AlertManager:
         surge_step = float(os.getenv("MINI_FLOOD_SURGE_STEP_CM", "5.0"))
         surge_cooldown = float(os.getenv("MINI_FLOOD_SURGE_COOLDOWN_SECONDS", "30.0"))
 
-        if current == 2 and event_type is None and last_water is not None:
+        if event_type == "sensor_overflow":
+            state["last_danger_water_level"] = curr_water
+        if current == 2 and curr_water >= overflow and event_type is None and last_water is not None:
             last_alert_raw = state.get("last_danger_alert_at")
             last_alert = _parse_iso(last_alert_raw) if last_alert_raw else None
             time_ok = (last_alert is None or (delivery_now - last_alert).total_seconds() >= surge_cooldown)
@@ -380,6 +398,9 @@ class AlertManager:
         if event_type in {"escalation", "reminder", "sensor_overflow", "surge_update"} and current == 2:
             state["last_danger_alert_at"] = delivery_now.isoformat()
         state["alert_level"] = current
+        if current > raw_level:
+            alert_source = "held"
+            main_factor = "Chưa đủ điều kiện hạ mức cảnh báo"
         state["alert_source"] = alert_source
         self.db.set_state(state_key, state)
 
@@ -387,7 +408,7 @@ class AlertManager:
             return current, None
         message = self.build_message(
             timestamp, forecasts, features, station, current, main_factor, event_type,
-            alert_source=alert_source
+            alert_source=alert_source, device_id=device_id
         )
         event_key = f"{device_id}:{telemetry_id}:{event_type}:{current}"
         alert_id = self.db.enqueue_alert(
@@ -403,7 +424,7 @@ class AlertManager:
             f"{device_id}:test:{stamp}",
             "test",
             1,
-            "[GIÁM SÁT MỰC NƯỚC]\n\nTin nhắn kiểm tra Telegram và email.",
+            "[GIÁM SÁT MỰC NƯỚC]\n\nTin nhắn kiểm tra kênh cảnh báo.",
         )
 
 

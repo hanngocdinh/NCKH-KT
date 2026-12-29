@@ -175,3 +175,15 @@ def test_built_frontend_spa_is_served_even_when_built_after_startup(tmp_path):
         traversal = client.get("/..%2Foutside.txt")
         assert "do-not-leak" not in traversal.text
 
+
+
+def test_public_dashboard_does_not_expose_notification_settings_or_destinations(tmp_path):
+    with _make_app_client(tmp_path, dashboard_public_read=True) as client:
+        headers = {"X-Dashboard-Key": "dash-secret"}
+        for path in ("config", "deliveries"):
+            assert client.get("/api/v2/notifications/" + path).status_code == 401
+        client.post("/api/v2/notifications/test", headers=headers)
+        report = client.get("/api/v2/notifications/deliveries", headers=headers).json()
+        assert not report["worker"]
+        assert len(report["items"]) == 2
+        assert all(item["status"] == "pending" and "message" not in item for item in report["items"])

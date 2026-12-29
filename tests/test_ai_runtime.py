@@ -101,7 +101,7 @@ def test_missing_model_does_not_lower_existing_alert(tmp_path, monkeypatch):
     service.ingest(payload(101, future, 10))
     latest = service.db.latest("mini-flood-station-01")
     assert latest["alert_level"] == 2
-    assert latest["alert_source"] == "sensor_rule"
+    assert latest["alert_source"] == "held"
 
 
 def test_stale_or_out_of_order_packets_cannot_escalate(tmp_path):
@@ -222,11 +222,11 @@ def test_missing_device_data_is_alerted_once_and_recovers(tmp_path):
     assert {"device_offline", "device_recovery"} <= types
 
 
-def test_sensor_below_overflow_does_not_override_model(tmp_path, monkeypatch):
+def test_measured_warning_sets_floor_even_when_model_predicts_low(tmp_path, monkeypatch):
     service = make_service(tmp_path, learned=True, constant=10)
     latest = run_history(service, monkeypatch, water=35)
-    assert latest["alert_level"] == 0
-    assert latest["alert_source"] == "model"
+    assert latest["alert_level"] == 1
+    assert latest["alert_source"] == "sensor_rule"
 
 
 def test_partial_model_can_raise_but_not_lower_alert(tmp_path, monkeypatch):
@@ -244,3 +244,21 @@ def test_rain_fault_stops_model_even_with_full_history(tmp_path, monkeypatch):
     assert latest["inference"]["status"] == "invalid_input"
     assert all(item["level_cm"] is None for item in latest["inference"]["forecasts"])
     assert latest["alert_level"] is None
+
+
+@pytest.mark.parametrize("water,expected", [(29.9, None), (30, 1), (39.9, 1), (40, 2)])
+def test_first_sample_threshold_without_forecast(tmp_path, water, expected):
+    service = make_service(tmp_path)
+    service.ingest(payload(1, datetime.now(timezone.utc), water))
+    assert service.db.latest(service.settings.default_device_id)["alert_level"] == expected
+    assert service.db.counts()["pending_deliveries"] == (2 if expected else 0)
+
+
+def test_backfill_does_not_inherit_current_danger(tmp_path):
+    service = make_service(tmp_path)
+    now = datetime.now(timezone.utc)
+    service.ingest(payload(1, now, 41))
+    service.ingest(payload(2, now - timedelta(minutes=20), 10))
+    device = service.settings.default_device_id
+    assert service.db.history(device)[-1]["alert_level"] is None
+    assert service.snapshot(device)["current_inference"]["alert_level"] == 2

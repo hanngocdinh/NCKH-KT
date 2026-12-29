@@ -163,7 +163,7 @@ def test_scenario_danger(tmp_path):
         assert len(alerts) == 1
         alert = dict(alerts[0])
         assert alert["event_type"] == "escalation"
-        assert "CẢNH BÁO NGUY CƠ NGẬP" in alert["message"]
+        assert "MỰC NƯỚC ĐÃ ĐẠT MỨC TRÀN" in alert["message"]
 
         # Kiểm tra delivery attempts
         deliveries = conn.execute(

@@ -314,10 +314,16 @@ export function ThresholdTab({
               </dd>
             </div>
             <div className="flex justify-between rounded-obs-sm border border-obs-border bg-obs-surface px-3 py-2">
-              <dt className="text-obs-secondary">Hạ cảnh báo khi dưới</dt>
+              <dt className="text-obs-secondary">Vàng → xanh khi dưới</dt>
               <dd className="font-mono font-semibold tabular-nums text-obs-primary">
                 {Math.max(0, previewWarning - safeHysteresis).toFixed(1)} cm (
                 {safeHold}s)
+              </dd>
+            </div>
+            <div className="flex justify-between rounded-obs-sm border border-obs-border bg-obs-surface px-3 py-2">
+              <dt className="text-obs-secondary">Đỏ → vàng khi dưới</dt>
+              <dd className="font-mono font-semibold text-obs-primary">
+                {(safeOverflow - safeHysteresis).toFixed(1)} cm ({safeHold}s)
               </dd>
             </div>
           </dl>
