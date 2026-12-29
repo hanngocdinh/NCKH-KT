@@ -23,7 +23,7 @@ jobs:
         run: |
           python -m pip install -r requirements-dev.txt
           python -m pytest -q tests/test_telegram_scenarios.py tests/test_mini_flood_notifications.py \
-            tests/test_e2e_alert_delivery.py tests/test_ai_runtime.py tests/test_e2e_iot_flow.py
+            tests/test_e2e_alert_delivery.py tests/test_ai_runtime.py tests/test_e2e_iot_flow.py tests/test_demo_runtime.py
 
   docker:
     needs: alert-tests

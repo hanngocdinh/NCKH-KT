@@ -195,3 +195,46 @@ def test_actual_overflow_has_new_event_after_model_danger_without_spam(tmp_path,
     with service.db.connect() as connection:
         assert connection.execute("SELECT COUNT(*) FROM alert_events WHERE event_type='sensor_overflow'").fetchone()[0] == 2
     assert service.snapshot("mini-flood-station-01")["alert_state"]["alert_source"] == "sensor_rule"
+
+
+def test_recovery_is_cancelled_on_invalid_sample_and_config_change(tmp_path, monkeypatch):
+    service = demo_service(tmp_path, constant=20)
+    device = service.settings.default_device_id
+    origin = feed(service, monkeypatch)
+
+    def measure(seq, water, flags=None):
+        stamp = origin + timedelta(seconds=5 * seq)
+        monkeypatch.setattr("mini_flood.service.utc_now", lambda: stamp)
+        service.ingest(sample(seq, stamp, water=water, flags=flags))
+        return service.snapshot(device)["current_inference"]
+
+    measure(4, 41)
+    assert measure(5, 35)["recovery"]["hold_seconds"] == 15
+    assert measure(6, 35, ["rain_sensor_invalid"])["recovery"] is None
+    for i in range(7, 12):
+        current = measure(i, 35)
+    assert current["alert_level"] == 2
+    assert current["recovery"]["started_at"] == (origin + timedelta(seconds=50)).isoformat()
+    headers = {"X-Device-Key": service.settings.device_api_key}
+    with TestClient(create_app(service.settings)) as client:
+        result = client.put(f"/api/v2/stations/{device}/config", headers=headers, json={
+            "overflow_level_cm": 40, "warning_margin_cm": 10, "hysteresis_cm": 2,
+            "recovery_hold_seconds": 20,
+        })
+        assert result.status_code == 200
+        snap = client.get(f"/api/v2/stations/{device}/snapshot", headers=headers).json()
+        assert snap["current_inference"]["recovery"] is None
+        assert snap["alert_state"]["recovery_started_at"] is None
+    assert measure(12, 35)["recovery"]["hold_seconds"] == 20
+
+
+def test_demo_defaults_and_explicit_override(monkeypatch):
+    for name in ("MINI_FLOOD_REMINDER_MINUTES", "MINI_FLOOD_DEFAULT_RECOVERY_HOLD_SECONDS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("MINI_FLOOD_MODE", "demo")
+    demo = MiniFloodSettings.from_env()
+    assert (demo.default_recovery_hold_seconds, demo.reminder_minutes) == (15, 1)
+    monkeypatch.setenv("MINI_FLOOD_DEFAULT_RECOVERY_HOLD_SECONDS", "0")
+    assert MiniFloodSettings.from_env().default_recovery_hold_seconds == 0
+    real = MiniFloodSettings(runtime_mode="real")
+    assert (real.default_recovery_hold_seconds, real.reminder_minutes) == (120, 30)

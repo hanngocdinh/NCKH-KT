@@ -19,7 +19,7 @@ def scenarios(tmp_path):
     db = service.db
     with db.connect() as conn:
         conn.execute("UPDATE station_configs SET source_type='simulated'")
-    start = datetime.now(timezone.utc) - timedelta(hours=1)
+    start = datetime.now(timezone.utc) - timedelta(minutes=4)
     seq = 0
     cases = []
 
@@ -55,44 +55,55 @@ def scenarios(tmp_path):
             service.ingest(payload)
             assert service.ingest(payload)["duplicate"]
         capture(expected, title)
+        return db.get_state(f"snapshot:{device}")["current_inference"]["recovery"]
 
     for t in (0, 5, 10, 15):
         sample(t, 20, 20)
     sample(20, 20, 31, ("escalation", 1), "AI dự báo chạm ngưỡng vàng")
     sample(25, 20, 42, ("escalation", 2), "AI dự báo tràn")
     sample(30, 40, 41, ("sensor_overflow", 2), "Đo được tràn sau dự báo đỏ")
-    for t in range(35, 60, 5):
-        sample(t, 45, 45)
-    sample(60, 45, 45, ("surge_update", 2), "Dâng thêm 5 cm sau 30 giây")
-    sample(1860, 45, 45, ("reminder", 2), "Nhắc lại sau 30 phút")
-    for t in range(1865, 1880, 5):
-        sample(t, 38, 38)
-    for t in range(1880, 2000, 5):
-        sample(t, 35, 35)
-    sample(2000, 35, 35, ("recovery", 1), "Hạ đỏ xuống vàng sau 120 giây")
-    sample(2005, 28, 28)
-    for t in range(2010, 2130, 5):
-        sample(t, 25, 25)
-    sample(2130, 25, 25, ("recovery", 0), "Hạ vàng xuống xanh sau 120 giây")
-    sample(2135, 30, 20, ("escalation", 1), "Đo đúng 30 cm dù AI dự báo thấp")
-    sample(2140, 40, 20, ("escalation", 2), "Đo đúng 40 cm dù AI dự báo thấp")
-    sample(2145, 40, 20, ("sensor_fault", 1), "Lỗi cảm biến nước", ["water_sensor_invalid"])
-    sample(2150, 40, 20, ("sensor_fault", 1), "Lỗi cả hai cảm biến",
+    for t in (35, 40):
+        sample(t, 43, 43)
+    sample(45, 43, 43, ("surge_update", 2), "Dâng thêm 3 cm sau 15 giây")
+    for t in range(50, 105, 5):
+        sample(t, 43, 43)
+    sample(105, 43, 43, ("reminder", 2), "Nhắc lại sau 60 giây")
+    assert sample(110, 38, 38) is None
+    assert sample(115, 35, 35)["target_level"] == 1
+    assert sample(120, 35, 38) is None  # AI touches the release threshold.
+    for t in (125, 130, 135):
+        assert sample(t, 35, 35) == {
+            "started_at": (start + timedelta(seconds=125)).isoformat(),
+            "hold_seconds": 15, "release_below_cm": 38, "target_level": 1,
+        }
+    assert sample(140, 35, 35, ("recovery", 1), "Hạ đỏ xuống vàng sau 15 giây") is None
+    assert sample(145, 25, 25)["target_level"] == 0
+    assert sample(150, 28, 25) is None  # Measurement rebounds.
+    for t in (155, 160, 165):
+        assert sample(t, 25, 25) == {
+            "started_at": (start + timedelta(seconds=155)).isoformat(),
+            "hold_seconds": 15, "release_below_cm": 28, "target_level": 0,
+        }
+    assert sample(170, 25, 25, ("recovery", 0), "Hạ vàng xuống xanh sau 15 giây") is None
+    sample(175, 30, 20, ("escalation", 1), "Đo đúng 30 cm dù AI dự báo thấp")
+    sample(180, 40, 20, ("escalation", 2), "Đo đúng 40 cm dù AI dự báo thấp")
+    sample(185, 40, 20, ("sensor_fault", 1), "Lỗi cảm biến nước", ["water_sensor_invalid"])
+    sample(190, 40, 20, ("sensor_fault", 1), "Lỗi cả hai cảm biến",
            ["water_sensor_invalid", "rain_sensor_invalid"])
-    sample(2155, 40, 20, ("sensor_fault", 1), "Lỗi cảm biến mưa", ["rain_sensor_invalid"])
-    sample(2160, 40, 20, ("sensor_recovery", 0), "Hai cảm biến phục hồi")
-    with patch("mini_flood.notifications._now", return_value=start + timedelta(seconds=2176)):
+    sample(195, 40, 20, ("sensor_fault", 1), "Lỗi cảm biến mưa", ["rain_sensor_invalid"])
+    sample(200, 40, 20, ("sensor_recovery", 0), "Hai cảm biến phục hồi")
+    with patch("mini_flood.notifications._now", return_value=start + timedelta(seconds=216)):
         assert service.alerts.check_device_liveness(15) == 1
         assert service.alerts.check_device_liveness(15) == 0
     capture(("device_offline", 1), "Không nhận dữ liệu quá 15 giây")
-    sample(2180, 40, 20, ("device_recovery", 0), "Kết nối trạm phục hồi")
+    sample(220, 40, 20, ("device_recovery", 0), "Kết nối trạm phục hồi")
     return cases
 
 
 def test_telegram_scenarios(tmp_path, monkeypatch):
     monkeypatch.setenv("MINI_FLOOD_SMTP_BLOCKED", "1")
-    monkeypatch.setenv("MINI_FLOOD_SURGE_STEP_CM", "5")
-    monkeypatch.setenv("MINI_FLOOD_SURGE_COOLDOWN_SECONDS", "30")
+    monkeypatch.delenv("MINI_FLOOD_SURGE_STEP_CM", raising=False)
+    monkeypatch.delenv("MINI_FLOOD_SURGE_COOLDOWN_SECONDS", raising=False)
     cases = scenarios(tmp_path)
     assert len(cases) == 15
     from mini_flood.db import MiniFloodDatabase

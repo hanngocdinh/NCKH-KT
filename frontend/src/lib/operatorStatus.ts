@@ -51,3 +51,15 @@ export function getOperatorStatus(latest: TelemetryItem | null): OperatorStatus 
     action: "Theo dõi số đo và kiểm tra thiết bị nếu trạng thái này kéo dài.",
   };
 }
+
+// The clock previews progress. Only a new backend evaluation can lower the tag.
+export function recoveryProgress(item: TelemetryItem | null, nowMs: number) {
+  const hold = item?.recovery;
+  if (!item || !hold || item.stale || item.is_live === false || item.quality_status !== "valid"
+      || item.inference?.status !== "ready" || item.alert_level !== hold.target_level + 1
+      || hold.hold_seconds <= 0) return null;
+  const start = Date.parse(hold.started_at);
+  if (!Number.isFinite(start)) return null;
+  const elapsed = Math.min(hold.hold_seconds, Math.max(0, Math.floor((nowMs - start) / 1000)));
+  return { ...hold, elapsed, remaining: hold.hold_seconds - elapsed };
+}

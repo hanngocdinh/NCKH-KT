@@ -8,7 +8,7 @@ import {
   stationDeviceIds,
 } from "../forecast";
 import { sensorValidity, validateStationConfig } from "../validity";
-import { getOperatorStatus } from "../operatorStatus";
+import { getOperatorStatus, recoveryProgress } from "../operatorStatus";
 
 describe("dashboardView helpers", () => {
   it("uses API devices and falls back safely", () => {
@@ -191,4 +191,24 @@ it("distinguishes forecast, held and measured danger", () => {
   expect(getOperatorStatus({...sample, alert_source: "model"}).title).toContain("Dự báo");
   expect(getOperatorStatus({...sample, alert_source: "held"}).title).toContain("Chưa đủ");
   expect(getOperatorStatus({...sample, water_level_cm: 40, safety_override: true}).title).toContain("đã đạt");
+});
+
+describe("recovery countdown", () => {
+  const start = Date.parse("2026-12-29T12:00:00Z");
+  const sample = {device_id: "demo", timestamp: new Date(start).toISOString(), quality_status: "valid",
+    rain_rate_mmh: 0, water_level_cm: 32, alert_level: 2, alert_source: "held",
+    inference: {status: "ready"}, recovery: {started_at: new Date(start).toISOString(),
+      hold_seconds: 15, release_below_cm: 38, target_level: 1 as const}};
+  it("counts from the server start, waits at zero and never lowers the tag locally", () => {
+    expect(recoveryProgress(sample, start - 1000)?.remaining).toBe(15);
+    expect(recoveryProgress(sample, start + 10500)?.remaining).toBe(5);
+    expect(recoveryProgress(sample, start + 16000)?.remaining).toBe(0);
+    expect(getOperatorStatus(sample).state).toBe("danger");
+  });
+  it("hides cancelled, stale and invalid holds", () => {
+    for (const update of [{recovery: null}, {stale: true}, {alert_level: 1},
+      {quality_status: "invalid"}, {inference: {status: "warming_up"}}]) {
+      expect(recoveryProgress({...sample, ...update}, start)).toBeNull();
+    }
+  });
 });

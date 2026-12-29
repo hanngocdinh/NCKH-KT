@@ -265,11 +265,19 @@ def create_app(
         device_id: str,
         request: StationConfigUpdate,
     ) -> dict:
-        item = service.db.upsert_station_config(device_id=device_id, **request.model_dump())
-        state = service.db.get_state(f"alert_state:{device_id}", {})
-        if state:
-            state.update(recovery_started_at=None, recovery_from_level=None)
-            service.db.set_state(f"alert_state:{device_id}", state)
+        with service.db.atomic():
+            item = service.db.upsert_station_config(device_id=device_id, **request.model_dump())
+            state = service.db.get_state(f"alert_state:{device_id}", {})
+            if state:
+                state.update(recovery_started_at=None, recovery_from_level=None)
+                service.db.set_state(f"alert_state:{device_id}", state)
+                snapshot = service.db.get_state(f"snapshot:{device_id}", {})
+                if snapshot:
+                    snapshot["alert_state"] = state
+                    for key in ("current_inference", "current_measurement", "last_received", "last_successful_inference"):
+                        if snapshot.get(key):
+                            snapshot[key]["recovery"] = None
+                    service.db.set_state(f"snapshot:{device_id}", snapshot)
         return item
 
     @api.get(

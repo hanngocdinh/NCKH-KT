@@ -42,8 +42,8 @@ class MiniFloodSettings:
     default_overflow_level_cm: float = 40.0
     default_warning_margin_cm: float = 10.0
     default_hysteresis_cm: float = 2.0
-    default_recovery_hold_seconds: int = 120
-    reminder_minutes: int = 30
+    default_recovery_hold_seconds: int | None = None
+    reminder_minutes: int | None = None
     ai: AIConfig = field(default_factory=load_ai_config)
     runtime_mode: str = "real"
     notifications: NotificationConfig = field(default_factory=load_notification_config)
@@ -56,6 +56,11 @@ class MiniFloodSettings:
     def __post_init__(self):
         if self.runtime_mode not in {"real", "demo"}:
             raise ValueError("MINI_FLOOD_MODE must be real or demo")
+        demo = self.runtime_mode == "demo"
+        if self.default_recovery_hold_seconds is None:
+            object.__setattr__(self, "default_recovery_hold_seconds", 15 if demo else 120)
+        if self.reminder_minutes is None:
+            object.__setattr__(self, "reminder_minutes", 1 if demo else 30)
         if self.notification_poll_seconds is not None and self.notification_poll_seconds <= 0:
             raise ValueError("Notification poll interval must be positive")
         StationConfigUpdate(overflow_level_cm=self.default_overflow_level_cm,
@@ -83,8 +88,10 @@ class MiniFloodSettings:
             default_overflow_level_cm=float(os.getenv("MINI_FLOOD_DEFAULT_OVERFLOW_CM", "40")),
             default_warning_margin_cm=float(os.getenv("MINI_FLOOD_DEFAULT_WARNING_MARGIN_CM", "10")),
             default_hysteresis_cm=float(os.getenv("MINI_FLOOD_DEFAULT_HYSTERESIS_CM", "2")),
-            default_recovery_hold_seconds=int(os.getenv("MINI_FLOOD_DEFAULT_RECOVERY_HOLD_SECONDS", "120")),
-            reminder_minutes=int(os.getenv("MINI_FLOOD_REMINDER_MINUTES", "30")),
+            default_recovery_hold_seconds=int(os.environ["MINI_FLOOD_DEFAULT_RECOVERY_HOLD_SECONDS"])
+                if "MINI_FLOOD_DEFAULT_RECOVERY_HOLD_SECONDS" in os.environ else None,
+            reminder_minutes=int(os.environ["MINI_FLOOD_REMINDER_MINUTES"])
+                if "MINI_FLOOD_REMINDER_MINUTES" in os.environ else None,
             notification_worker_enabled=_env_bool("MINI_FLOOD_NOTIFICATION_WORKER", True),
             notification_poll_seconds=(float(os.environ["MINI_FLOOD_NOTIFICATION_POLL_SECONDS"])
                                        if "MINI_FLOOD_NOTIFICATION_POLL_SECONDS" in os.environ else None),

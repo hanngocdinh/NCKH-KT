@@ -2,7 +2,7 @@ import { AlertOctagon, AlertTriangle, CheckCircle2, Clock } from "lucide-react";
 import type { TelemetryItem } from "../../api/types";
 import { formatRelativeSeconds, formatVnTime } from "../../lib/format";
 import { useNowMs } from "../../lib/useNowMs";
-import type { OperatorStatus } from "../../lib/operatorStatus";
+import { recoveryProgress, type OperatorStatus } from "../../lib/operatorStatus";
 
 interface AlertHeroProps {
   latest: TelemetryItem | null;
@@ -56,6 +56,7 @@ function describeModelStatus(
 
 export function AlertHero({ latest, modelReady, status }: AlertHeroProps) {
   const nowMs = useNowMs();
+  const recovery = recoveryProgress(latest, nowMs);
   const { stripe, badge, Icon } = getAlertVisuals(status.state);
   const updatedText = formatRelativeSeconds(
     latest?.server_timestamp ?? latest?.timestamp,
@@ -94,7 +95,7 @@ export function AlertHero({ latest, modelReady, status }: AlertHeroProps) {
 
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-bold text-obs-primary">
-            {status.title}
+            {recovery ? (recovery.target_level === 1 ? "Đang xác nhận hạ xuống Cảnh báo" : "Đang xác nhận trở về An toàn") : status.title}
           </h2>
           <p className="text-xs text-obs-secondary">
             <span className="tabular-nums">{latest ? `Cập nhật gần nhất: ${updatedText}` : updatedText}</span>
@@ -110,10 +111,27 @@ export function AlertHero({ latest, modelReady, status }: AlertHeroProps) {
           </p>
         </div>
       </div>
+      {recovery && (
+        <div className="space-y-2 rounded-obs-md border border-obs-border bg-obs-bg p-3">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-obs-primary">
+            <strong>{recovery.remaining > 0 ? `Còn ${recovery.remaining} giây` : "Chờ mẫu xác nhận"}</strong>
+            <span className="font-mono tabular-nums">{recovery.elapsed} / {recovery.hold_seconds} giây</span>
+          </div>
+          <div role="progressbar" aria-label="Thời gian xác nhận hạ cảnh báo"
+            aria-valuenow={recovery.elapsed} aria-valuemin={0} aria-valuemax={recovery.hold_seconds}
+            className="h-2 overflow-hidden rounded-full bg-slate-200">
+            <div className={`h-full rounded-full transition-[width] motion-reduce:transition-none ${recovery.target_level === 1 ? "bg-amber-500" : "bg-emerald-600"}`}
+              style={{ width: `${100 * recovery.elapsed / recovery.hold_seconds}%` }} />
+          </div>
+          <p className="text-xs text-obs-secondary">
+            Số đo và mọi dự báo phải duy trì dưới {recovery.release_below_cm} cm trong {recovery.hold_seconds} giây.
+          </p>
+        </div>
+      )}
       <p className="border-t border-obs-border pt-2.5 text-sm font-medium text-obs-primary">
         {status.action}
       </p>
-      {latest?.main_factor && !latest.stale && (
+      {!recovery && latest?.main_factor && !latest.stale && (
         <p className="text-xs text-obs-secondary">Ghi nhận: {latest.main_factor}</p>
       )}
     </section>

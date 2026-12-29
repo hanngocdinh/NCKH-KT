@@ -374,8 +374,9 @@ class AlertManager:
 
         curr_water = float(features.get("water_level_cm", controlling_level))
         last_water = state.get("last_danger_water_level")
-        surge_step = float(os.getenv("MINI_FLOOD_SURGE_STEP_CM", "5.0"))
-        surge_cooldown = float(os.getenv("MINI_FLOOD_SURGE_COOLDOWN_SECONDS", "30.0"))
+        demo = self.settings.runtime_mode == "demo"
+        surge_step = float(os.getenv("MINI_FLOOD_SURGE_STEP_CM", "3" if demo else "5"))
+        surge_cooldown = float(os.getenv("MINI_FLOOD_SURGE_COOLDOWN_SECONDS", "15" if demo else "30"))
 
         if event_type == "sensor_overflow":
             state["last_danger_water_level"] = curr_water

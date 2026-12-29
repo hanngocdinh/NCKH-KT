@@ -27,7 +27,7 @@ const DEFAULTS: StationConfigUpdate = {
   overflow_level_cm: 40,
   warning_margin_cm: 10,
   hysteresis_cm: 2,
-  recovery_hold_seconds: 120,
+  recovery_hold_seconds: 15,
 };
 
 function toDraft(source: StationConfigUpdate): ThresholdDraft {

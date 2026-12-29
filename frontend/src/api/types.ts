@@ -110,6 +110,12 @@ export interface TelemetryItem {
   quality_flags?: string[] | string;
   features?: Record<string, number> | null;
   inference?: InferenceResult | null;
+  recovery?: {
+    started_at: string;
+    hold_seconds: number;
+    release_below_cm: number;
+    target_level: 0 | 1;
+  } | null;
   alert_level?: number | null;
   alert_label?: string | null;
   alert_source?: string | null;

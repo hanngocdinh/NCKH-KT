@@ -172,7 +172,18 @@ class MiniFloodService:
             level if level is not None else -1,
             factor, bool(sensor_override), inference["status"])
         self.db.save_inference_trace(telemetry_id, trace)
+        alert_state = self.db.get_state(state_key, {})
+        recovery = None
+        if fresh and level in (1, 2) and alert_state.get("recovery_started_at") and alert_state.get("recovery_from_level") == level:
+            boundary = station["overflow_level_cm"] if level == 2 else station["warning_level_cm"]
+            recovery = {
+                "started_at": alert_state["recovery_started_at"],
+                "hold_seconds": station["recovery_hold_seconds"],
+                "release_below_cm": round(boundary - station["hysteresis_cm"], 4),
+                "target_level": level - 1,
+            }
         event = {
+            "recovery": recovery,
             "type": "telemetry", "telemetry_id": telemetry_id, "device_id": payload.device_id,
             "boot_id": payload.boot_id, "sequence_no": payload.sequence_no,
             "experiment_id": experiment["experiment_id"], "scenario": experiment.get("scenario"),
@@ -190,7 +201,7 @@ class MiniFloodService:
         self._pending_event = event
         snapshot = self.db.get_state(f"snapshot:{payload.device_id}", {})
         snapshot["last_received"] = event
-        snapshot["alert_state"] = self.db.get_state(state_key, {})
+        snapshot["alert_state"] = alert_state
         if fresh:
             snapshot["current_inference"] = event
         if fresh and water_valid:
