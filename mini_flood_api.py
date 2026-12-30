@@ -20,6 +20,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 
 from mini_flood import MiniFloodService, MiniFloodSettings
+from mini_flood.db import utc_now
 from mini_flood.mdns_advertiser import MdnsAdvertiser
 from mini_flood.notifications import check_telegram_connection
 from mini_flood.schemas import (
@@ -196,6 +197,24 @@ def create_app(
     @api.get("/api/v2/map/stations", dependencies=[Depends(require_dashboard_read)])
     def map_stations() -> dict:
         return service.map_stations()
+
+    @api.get("/api/v2/alerts/active", dependencies=[Depends(require_dashboard_read)])
+    def active_alerts(device_id: str | None = None) -> dict:
+        return {
+            "server_timestamp": utc_now().isoformat(),
+            "items": service.db.list_active_alert_episodes(device_id),
+        }
+
+    @api.get("/api/v2/alerts/episodes", dependencies=[Depends(require_dashboard_read)])
+    def alert_episodes(
+        device_id: str | None = None,
+        limit: int = Query(default=20, ge=1, le=100),
+    ) -> dict:
+        return {
+            "server_timestamp": utc_now().isoformat(),
+            "active": service.db.list_active_alert_episodes(device_id),
+            "history": service.db.get_alert_episode_history(device_id, limit),
+        }
 
     @api.put(
         "/api/v2/stations/{device_id}/location",
@@ -484,7 +503,8 @@ def create_app(
                     if device_id and event.get("device_id") != device_id:
                         continue
                     payload = json.dumps(event, ensure_ascii=False)
-                    yield f"event: telemetry\ndata: {payload}\n\n"
+                    event_name = str(event.get("type") or "telemetry")
+                    yield f"event: {event_name}\ndata: {payload}\n\n"
             except asyncio.CancelledError:
                 pass
             finally:

@@ -1,5 +1,7 @@
 import { loadUserSession } from "../lib/userAuth";
 import type {
+  ActiveAlertsResponse,
+  AlertEpisodesResponse,
   BootstrapInfo,
   HealthResponse,
   HistoryResponse,
@@ -125,6 +127,25 @@ export function fetchMapStations(
   auth: StoredAuth | null,
 ): Promise<MapStationsResponse> {
   return requestJson<MapStationsResponse>("/map/stations", {}, auth);
+}
+
+export function fetchActiveAlerts(
+  auth: StoredAuth | null,
+  deviceId?: string,
+): Promise<ActiveAlertsResponse> {
+  const qs = deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : "";
+  return requestJson<ActiveAlertsResponse>(`/alerts/active${qs}`, {}, auth);
+}
+
+export function fetchAlertEpisodes(
+  deviceId: string | undefined,
+  limit: number,
+  auth: StoredAuth | null,
+): Promise<AlertEpisodesResponse> {
+  const params = new URLSearchParams();
+  if (deviceId) params.set("device_id", deviceId);
+  params.set("limit", String(limit));
+  return requestJson<AlertEpisodesResponse>(`/alerts/episodes?${params.toString()}`, {}, auth);
 }
 
 export function updateStationLocation(

@@ -39,11 +39,11 @@ class MiniFloodService:
 
     def ingest(self, payload: TelemetryPayload) -> dict[str, Any]:
         with self._ingest_lock:
-            self._pending_event = None
+            self._pending_events: list[dict[str, Any]] = []
             with self.db.atomic():
                 result = self._ingest(payload)
-            if self._pending_event is not None:
-                self.broadcaster.publish_sync(self._pending_event)
+            for pending in self._pending_events:
+                self.broadcaster.publish_sync(pending)
             return result
 
     def _ingest(self, payload: TelemetryPayload) -> dict[str, Any]:
@@ -126,6 +126,7 @@ class MiniFloodService:
         ready = inference["status"] == "ready" and bool(available)
         measured_level = 2 if sensor_override else 1 if measured_warning else 0
         raw_level = max(measured_level, forecast_level)
+        self.alerts.last_episode_change = None
         if fresh and water_valid and (ready or measured_warning or forecast_level > (level or 0)):
             direct = measured_warning and measured_level >= forecast_level
             source = "sensor_rule" if direct else "model"
@@ -135,7 +136,7 @@ class MiniFloodService:
                 factor = identify_main_factor(features, self.config)
             level, _ = self.alerts.evaluate(
                 telemetry_id, payload.device_id, measured.isoformat(), forecasts,
-                features or {"water_level_cm": payload.water_level_cm},
+                features or {"water_level_cm": payload.water_level_cm, "rain_rate_mmh": payload.rain_rate_mmh},
                 station, factor, alert_source=source,
                 sensor_entering=sensor_override and not was_overflowing, allow_release=ready)
             if level > raw_level:
@@ -198,7 +199,16 @@ class MiniFloodService:
             "water_valid": water_valid, "rain_valid": rain_valid,
             "warning_level_cm": station["warning_level_cm"], "overflow_level_cm": station["overflow_level_cm"],
         }
-        self._pending_event = event
+        self._pending_events.append(event)
+        episode_change = self.alerts.last_episode_change
+        if episode_change is not None:
+            self._pending_events.append({
+                "type": "alert_episode",
+                "action": episode_change["action"],
+                "device_id": payload.device_id,
+                "episode": episode_change["episode"],
+                "server_timestamp": received.isoformat(),
+            })
         snapshot = self.db.get_state(f"snapshot:{payload.device_id}", {})
         snapshot["last_received"] = event
         snapshot["alert_state"] = alert_state
@@ -225,10 +235,17 @@ class MiniFloodService:
                 item["age_seconds"] = max(0, age)
                 item["received_age_seconds"] = max(0, (now - datetime.fromisoformat(item["server_timestamp"])).total_seconds())
                 item["stale"] = age > self.config.data.live_max_age_seconds
-        return {"device_id": device_id, "runtime_mode": self.settings.runtime_mode,
-                "data_source": self.registry.data_source, "model_ready": self.registry.ready,
-                "server_timestamp": now.isoformat(),
-                "dashboard_refresh_seconds": self.settings.notifications.dashboard_refresh_seconds, **snapshot}
+        return {
+            "device_id": device_id,
+            "runtime_mode": self.settings.runtime_mode,
+            "data_source": self.registry.data_source,
+            "model_ready": self.registry.ready,
+            "server_timestamp": now.isoformat(),
+            "dashboard_refresh_seconds": self.settings.notifications.dashboard_refresh_seconds,
+            "active_alert_episode": self.db.get_active_alert_episode(device_id),
+            "device_liveness": self.db.get_state(f"device_liveness:{device_id}", None),
+            **snapshot,
+        }
 
     def map_stations(self) -> dict[str, Any]:
         stations = self.db.list_station_configs_with_last_seen()
@@ -240,6 +257,9 @@ class MiniFloodService:
                 "last_received": snap.get("last_received"),
                 "current_measurement": snap.get("current_measurement"),
                 "current_inference": snap.get("current_inference"),
+                "alert_state": snap.get("alert_state"),
+                "active_alert_episode": snap.get("active_alert_episode"),
+                "device_liveness": snap.get("device_liveness"),
             })
         return {
             "server_timestamp": utc_now().isoformat(),

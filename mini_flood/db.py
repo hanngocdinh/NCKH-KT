@@ -695,10 +695,326 @@ class MiniFloodDatabase:
             output.append(item)
         return output
 
+    FLOOD_EPISODE_EVENT_TYPES = ("escalation", "sensor_overflow", "surge_update", "recovery")
+    ALERT_LEVEL_LABELS = {0: "Bình thường", 1: "Cảnh báo", 2: "Nguy hiểm"}
+
     def get_state(self, key: str, default: Any = None) -> Any:
         with self.connect() as conn:
             row = conn.execute("SELECT value_json FROM system_state WHERE key = ?", (key,)).fetchone()
         return json.loads(row["value_json"]) if row else default
+
+    def _get_state_with_presence(self, key: str) -> tuple[bool, Any]:
+        with self.connect() as conn:
+            row = conn.execute("SELECT value_json FROM system_state WHERE key = ?", (key,)).fetchone()
+        if row is None:
+            return False, None
+        return True, json.loads(row["value_json"])
+
+    @staticmethod
+    def _normalize_episode_forecasts(
+        forecasts: dict[int, float | None] | list[dict[str, Any]] | None,
+    ) -> tuple[list[dict[str, Any]], float | None, int | None]:
+        items: list[dict[str, Any]] = []
+        if isinstance(forecasts, dict):
+            for horizon, value in forecasts.items():
+                if value is None:
+                    continue
+                try:
+                    h = int(horizon)
+                    v = float(value)
+                except (TypeError, ValueError):
+                    continue
+                items.append({"horizon_seconds": h, "level_cm": round(v, 2)})
+        elif isinstance(forecasts, list):
+            for entry in forecasts:
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get("status") not in (None, "ready"):
+                    continue
+                raw_h = entry.get("horizon_seconds")
+                raw_v = entry.get("level_cm")
+                if raw_h is None or raw_v is None:
+                    continue
+                try:
+                    h = int(raw_h)
+                    v = float(raw_v)
+                except (TypeError, ValueError):
+                    continue
+                items.append({"horizon_seconds": h, "level_cm": round(v, 2)})
+        items.sort(key=lambda entry: entry["horizon_seconds"])
+        if not items:
+            return [], None, None
+        peak = max(items, key=lambda entry: (entry["level_cm"], entry["horizon_seconds"]))
+        return items, peak["level_cm"], peak["horizon_seconds"]
+
+    def _reconstruct_active_episode(
+        self,
+        device_id: str,
+        *,
+        exclude_event_id: int | None = None,
+    ) -> dict[str, Any] | None:
+        alert_state = self.get_state(f"alert_state:{device_id}", {})
+        if not isinstance(alert_state, dict) or alert_state.get("alert_level") not in (1, 2):
+            return None
+        with self.connect() as conn:
+            if exclude_event_id is not None:
+                rows = conn.execute(
+                    """
+                    SELECT id, telemetry_id, device_id, event_type, alert_level, created_at
+                    FROM alert_events
+                    WHERE device_id = ?
+                      AND id < ?
+                      AND event_type IN ('escalation', 'sensor_overflow', 'surge_update', 'recovery')
+                    ORDER BY id DESC LIMIT 50
+                    """,
+                    (device_id, exclude_event_id),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT id, telemetry_id, device_id, event_type, alert_level, created_at
+                    FROM alert_events
+                    WHERE device_id = ?
+                      AND event_type IN ('escalation', 'sensor_overflow', 'surge_update', 'recovery')
+                    ORDER BY id DESC LIMIT 50
+                    """,
+                    (device_id,),
+                ).fetchall()
+            if not rows:
+                return None
+            episode_rows: list[dict[str, Any]] = []
+            for row in rows:
+                item = dict(row)
+                if item["event_type"] == "recovery" and int(item["alert_level"]) == 0:
+                    break
+                episode_rows.append(item)
+            if not episode_rows:
+                return None
+            latest_row = episode_rows[0]
+            first_row = episode_rows[-1]
+            station = self.get_station_config(device_id) or {}
+            water_level_cm: float | None = None
+            rain_rate_mmh: float | None = None
+            measured_at: str | None = None
+            raw_forecasts: Any = None
+            reason = "Cảnh báo ngập"
+            alert_source = str(alert_state.get("alert_source") or "model")
+            warning_cm = station.get("warning_level_cm")
+            overflow_cm = station.get("overflow_level_cm")
+
+            telemetry_id = latest_row.get("telemetry_id")
+            if telemetry_id is not None:
+                trace_row = conn.execute(
+                    "SELECT trace_json FROM inference_runs WHERE telemetry_id = ?",
+                    (telemetry_id,),
+                ).fetchone()
+                if trace_row and trace_row["trace_json"]:
+                    trace = json.loads(trace_row["trace_json"])
+                    raw_payload = trace.get("raw_payload") or {}
+                    water_level_cm = raw_payload.get("water_level_cm")
+                    rain_rate_mmh = raw_payload.get("rain_rate_mmh")
+                    measured_at = trace.get("measurement_timestamp")
+                    raw_forecasts = (trace.get("inference") or {}).get("forecasts")
+                    reason = str(trace.get("reason") or reason)
+                    alert_source = str(trace.get("alert_source") or alert_source)
+                    trace_station = trace.get("station_config") or {}
+                    warning_cm = trace_station.get("warning_level_cm", warning_cm)
+                    overflow_cm = trace_station.get("overflow_level_cm", overflow_cm)
+                else:
+                    tel_row = conn.execute(
+                        "SELECT timestamp, water_level_cm, rain_rate_mmh FROM telemetry WHERE id = ?",
+                        (telemetry_id,),
+                    ).fetchone()
+                    if tel_row:
+                        water_level_cm = tel_row["water_level_cm"]
+                        rain_rate_mmh = tel_row["rain_rate_mmh"]
+                        measured_at = tel_row["timestamp"]
+
+        norm_forecasts, max_fc, max_h = self._normalize_episode_forecasts(raw_forecasts)
+        level = int(latest_row["alert_level"])
+        peak_level = max(int(r["alert_level"]) for r in episode_rows)
+        return {
+            "episode_id": f"ep-{device_id}-{int(first_row['id'])}",
+            "device_id": device_id,
+            "station_name": station.get("display_name") or device_id,
+            "source_type": "simulated" if station.get("source_type") == "simulated" else "real",
+            "status": "active",
+            "event_id": int(latest_row["id"]),
+            "first_event_id": int(first_row["id"]),
+            "event_type": str(latest_row["event_type"]),
+            "telemetry_id": latest_row.get("telemetry_id"),
+            "alert_level": level,
+            "peak_level": peak_level,
+            "alert_label": self.ALERT_LEVEL_LABELS.get(level, "Cảnh báo"),
+            "alert_source": alert_source,
+            "reason": reason,
+            "water_level_cm": round(float(water_level_cm), 2) if water_level_cm is not None else None,
+            "rain_rate_mmh": round(float(rain_rate_mmh), 2) if rain_rate_mmh is not None else None,
+            "forecasts": norm_forecasts,
+            "max_forecast_cm": max_fc,
+            "max_forecast_horizon_seconds": max_h,
+            "warning_level_cm": round(float(warning_cm), 2) if warning_cm is not None else None,
+            "overflow_level_cm": round(float(overflow_cm), 2) if overflow_cm is not None else None,
+            "started_at": str(first_row["created_at"]),
+            "updated_at": str(latest_row["created_at"]),
+            "measured_at": measured_at,
+            "ended_at": None,
+            "closing_event_id": None,
+            "event_count": len(episode_rows),
+        }
+
+    def get_active_alert_episode(self, device_id: str) -> dict[str, Any] | None:
+        exists, value = self._get_state_with_presence(f"alert_episode:{device_id}")
+        if exists:
+            return value if isinstance(value, dict) and value.get("status") == "active" else None
+        return self._reconstruct_active_episode(device_id)
+
+    def list_active_alert_episodes(self, device_id: str | None = None) -> list[dict[str, Any]]:
+        if device_id:
+            ep = self.get_active_alert_episode(device_id)
+            return [ep] if ep else []
+        episodes: list[dict[str, Any]] = []
+        for station in self.list_station_configs_with_last_seen():
+            ep = self.get_active_alert_episode(str(station["device_id"]))
+            if ep is not None:
+                episodes.append(ep)
+        episodes.sort(
+            key=lambda item: (
+                int(item.get("alert_level", 0)),
+                str(item.get("updated_at") or ""),
+                int(item.get("event_id", 0)),
+            ),
+            reverse=True,
+        )
+        return episodes
+
+    def get_alert_episode_history(self, device_id: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+        if device_id:
+            items = self.get_state(f"alert_episode_history:{device_id}", [])
+            return list(items[:limit]) if isinstance(items, list) else []
+        collected: list[dict[str, Any]] = []
+        for station in self.list_station_configs_with_last_seen():
+            items = self.get_state(f"alert_episode_history:{station['device_id']}", [])
+            if isinstance(items, list):
+                collected.extend(items)
+        collected.sort(
+            key=lambda item: (
+                str(item.get("ended_at") or item.get("updated_at") or ""),
+                int(item.get("closing_event_id") or item.get("event_id") or 0),
+            ),
+            reverse=True,
+        )
+        return collected[:limit]
+
+    def record_alert_episode_event(
+        self,
+        *,
+        device_id: str,
+        alert_id: int,
+        telemetry_id: int | None,
+        event_type: str,
+        alert_level: int,
+        alert_source: str,
+        reason: str,
+        created_at: str,
+        measured_at: str | None,
+        water_level_cm: float | None,
+        rain_rate_mmh: float | None,
+        forecasts: dict[int, float | None] | list[dict[str, Any]] | None,
+        station: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        if event_type not in self.FLOOD_EPISODE_EVENT_TYPES:
+            return None
+        episode_key = f"alert_episode:{device_id}"
+        history_key = f"alert_episode_history:{device_id}"
+        exists, stored = self._get_state_with_presence(episode_key)
+        if exists:
+            active = stored if isinstance(stored, dict) and stored.get("status") == "active" else None
+        else:
+            active = self._reconstruct_active_episode(device_id, exclude_event_id=alert_id)
+        norm_forecasts, max_fc, max_h = self._normalize_episode_forecasts(forecasts)
+        warning_cm = station.get("warning_level_cm")
+        overflow_cm = station.get("overflow_level_cm")
+        station_name = str(station.get("display_name") or "").strip() or device_id
+        source_type = "simulated" if station.get("source_type") == "simulated" else "real"
+
+        if event_type == "recovery" and int(alert_level) == 0:
+            if not active:
+                self.set_state(episode_key, None)
+                return None
+            if alert_id <= int(active.get("event_id", 0)):
+                return None
+            closed = {
+                **active,
+                "status": "closed",
+                "ended_at": created_at,
+                "closing_event_id": int(alert_id),
+                "closing_telemetry_id": telemetry_id,
+                "closing_measured_at": measured_at,
+                "closing_water_level_cm": round(float(water_level_cm), 2) if water_level_cm is not None else None,
+            }
+            history = self.get_state(history_key, [])
+            if not isinstance(history, list):
+                history = []
+            history = [closed, *[h for h in history if h.get("episode_id") != closed["episode_id"]] ][:50]
+            self.set_state(history_key, history)
+            self.set_state(episode_key, None)
+            return {"action": "closed", "episode": closed}
+
+        if int(alert_level) not in (1, 2):
+            return None
+
+        level = int(alert_level)
+        snapshot_fields = {
+            "device_id": device_id,
+            "station_name": station_name,
+            "source_type": source_type,
+            "status": "active",
+            "event_id": int(alert_id),
+            "event_type": event_type,
+            "telemetry_id": telemetry_id,
+            "alert_level": level,
+            "alert_label": self.ALERT_LEVEL_LABELS.get(level, "Cảnh báo"),
+            "alert_source": alert_source,
+            "reason": reason,
+            "water_level_cm": round(float(water_level_cm), 2) if water_level_cm is not None else None,
+            "rain_rate_mmh": round(float(rain_rate_mmh), 2) if rain_rate_mmh is not None else None,
+            "forecasts": norm_forecasts,
+            "max_forecast_cm": max_fc,
+            "max_forecast_horizon_seconds": max_h,
+            "warning_level_cm": round(float(warning_cm), 2) if warning_cm is not None else None,
+            "overflow_level_cm": round(float(overflow_cm), 2) if overflow_cm is not None else None,
+            "updated_at": created_at,
+            "measured_at": measured_at,
+            "ended_at": None,
+            "closing_event_id": None,
+        }
+
+        if active is not None:
+            if alert_id <= int(active.get("event_id", 0)):
+                return None
+            updated = {
+                **active,
+                **snapshot_fields,
+                "episode_id": active["episode_id"],
+                "first_event_id": int(active["first_event_id"]),
+                "started_at": str(active["started_at"]),
+                "peak_level": max(int(active.get("peak_level", level)), level),
+                "event_count": int(active.get("event_count", 1)) + 1,
+            }
+            self.set_state(episode_key, updated)
+            return {"action": "updated", "episode": updated}
+
+        opened = {
+            **snapshot_fields,
+            "episode_id": f"ep-{device_id}-{int(alert_id)}",
+            "first_event_id": int(alert_id),
+            "started_at": created_at,
+            "peak_level": level,
+            "event_count": 1,
+        }
+        self.set_state(episode_key, opened)
+        return {"action": "opened", "episode": opened}
 
     def save_inference_trace(self, telemetry_id: int, trace: dict[str, Any]) -> None:
         with self.connect() as conn:
@@ -738,8 +1054,9 @@ class MiniFloodDatabase:
         alert_level: int,
         message: str,
         channels: tuple[str, ...] = ("telegram", "email"),
+        created_at: str | None = None,
     ) -> int | None:
-        now = utc_now().isoformat()
+        now = created_at or utc_now().isoformat()
         with self.connect() as conn:
             inserted = conn.execute(
                 """INSERT INTO alert_events

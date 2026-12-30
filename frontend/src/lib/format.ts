@@ -28,6 +28,24 @@ export function formatVnDateTime(iso: string | null | undefined): string {
   }).format(date);
 }
 
+export function formatVnEventTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: VN_TIMEZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("hour")}:${get("minute")}:${get("second")} · ${get("day")}/${get("month")}/${get("year")}`;
+}
+
 export function formatRelativeSeconds(iso: string | null | undefined, nowMs: number): string {
   if (!iso) return "Chưa có dữ liệu";
   const ts = Date.parse(iso);

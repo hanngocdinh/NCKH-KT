@@ -51,11 +51,77 @@ export interface StationLocationUpdate {
   source_type: "real" | "simulated";
 }
 
+export interface DeviceLiveness {
+  online: boolean;
+  last_seen_at?: string | null;
+  offline_at?: string | null;
+}
+
+export interface AlertEpisodeForecast {
+  horizon_seconds: number;
+  level_cm: number;
+}
+
+export interface AlertEpisode {
+  episode_id: string;
+  device_id: string;
+  station_name: string;
+  source_type: "real" | "simulated";
+  status: "active" | "closed";
+  event_id: number;
+  first_event_id: number;
+  event_type: "escalation" | "sensor_overflow" | "surge_update" | "recovery" | string;
+  telemetry_id?: number | null;
+  alert_level: 0 | 1 | 2 | number;
+  peak_level: 1 | 2 | number;
+  alert_label: string;
+  alert_source: string;
+  reason: string;
+  water_level_cm: number | null;
+  rain_rate_mmh?: number | null;
+  forecasts: AlertEpisodeForecast[];
+  max_forecast_cm: number | null;
+  max_forecast_horizon_seconds: number | null;
+  warning_level_cm: number | null;
+  overflow_level_cm: number | null;
+  started_at: string;
+  updated_at: string;
+  measured_at?: string | null;
+  ended_at?: string | null;
+  closing_event_id?: number | null;
+  closing_telemetry_id?: number | null;
+  closing_measured_at?: string | null;
+  closing_water_level_cm?: number | null;
+  event_count: number;
+}
+
+export interface AlertEpisodeEvent {
+  type: "alert_episode";
+  action: "opened" | "updated" | "closed";
+  device_id: string;
+  episode: AlertEpisode;
+  server_timestamp: string;
+}
+
+export interface ActiveAlertsResponse {
+  server_timestamp: string;
+  items: AlertEpisode[];
+}
+
+export interface AlertEpisodesResponse {
+  server_timestamp: string;
+  active: AlertEpisode[];
+  history: AlertEpisode[];
+}
+
 export interface MapStationItem extends StationConfig {
   last_seen_at: string | null;
   last_received?: TelemetryItem | null;
   current_measurement?: TelemetryItem | null;
   current_inference?: TelemetryItem | null;
+  alert_state?: Record<string, unknown> | null;
+  active_alert_episode?: AlertEpisode | null;
+  device_liveness?: DeviceLiveness | null;
 }
 
 export interface MapStationsResponse {
@@ -145,6 +211,8 @@ export interface SnapshotResponse {
   current_inference?: TelemetryItem | null;
   last_successful_inference?: TelemetryItem | null;
   alert_state?: Record<string, unknown>;
+  active_alert_episode?: AlertEpisode | null;
+  device_liveness?: DeviceLiveness | null;
 }
 
 export interface HistoryResponse {

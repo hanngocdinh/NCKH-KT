@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, Cpu, Database } from "lucide-react";
 import { ApiError, loadStoredAuth } from "./api/client";
 import {
+  useActiveAlerts,
+  useAlertEpisodes,
   useBootstrap,
   useHealth,
   useHistory,
@@ -20,7 +21,7 @@ import { Header, type AppView } from "./components/layout/Header";
 import { FloodMapView } from "./components/map/FloodMapView";
 import { SettingsModal, type SettingsSection } from "./components/settings/SettingsModal";
 import { WelcomeView } from "./components/welcome/WelcomeView";
-import { AlertHero } from "./components/status/AlertHero";
+import { AlertEpisodeCard, AlertHero } from "./components/status/AlertHero";
 import { QualityBanner } from "./components/status/QualityBanner";
 import { WaterGauge } from "./components/status/WaterGauge";
 import { HistoryTab } from "./components/tabs/HistoryTab";
@@ -32,7 +33,10 @@ import {
   saveUserLocation,
   type SavedUserLocation,
 } from "./lib/mapDefaults";
-import { getOperatorStatus } from "./lib/operatorStatus";
+import {
+  getOperatorStatus,
+  getStationMapZoneStatus,
+} from "./lib/operatorStatus";
 import {
   loadPreferences,
   playAlertTone,
@@ -238,6 +242,17 @@ export function App() {
     canQueryProtected,
     fallbackRefreshMs,
   );
+  const activeAlertsQuery = useActiveAlerts(
+    auth,
+    canQueryProtected,
+    fallbackRefreshMs,
+  );
+  const alertEpisodesQuery = useAlertEpisodes(
+    activeDeviceId,
+    20,
+    auth,
+    canQueryProtected,
+  );
   const historyQuery = useHistory(
     activeDeviceId,
     preferences.historyLimit,
@@ -263,6 +278,7 @@ export function App() {
   const authFailed = [
     stationsQuery.error,
     mapStationsQuery.error,
+    activeAlertsQuery.error,
     snapshotQuery.error,
     historyQuery.error,
     stationConfigQuery.error,
@@ -290,6 +306,17 @@ export function App() {
   );
   const measurement = snapshot?.current_measurement ?? null;
   const operatorStatus = getOperatorStatus(latest);
+  const activeAlerts = activeAlertsQuery.data?.items ?? [];
+  const activeStationEpisode =
+    activeAlerts.find((ep) => ep.device_id === activeDeviceId) ??
+    (snapshot?.active_alert_episode?.status === "active"
+      ? snapshot.active_alert_episode
+      : null);
+  const activeStationZone = getStationMapZoneStatus(
+    latest,
+    activeStationEpisode,
+    { offline: snapshot?.device_liveness?.online === false },
+  );
   const historyRows = historyQuery.data?.items ?? [];
 
   useAlertEscalationSound(
@@ -321,6 +348,8 @@ export function App() {
   const handleManualRefresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["stations"] });
     void queryClient.invalidateQueries({ queryKey: ["map-stations"] });
+    void queryClient.invalidateQueries({ queryKey: ["active-alerts"] });
+    void queryClient.invalidateQueries({ queryKey: ["alert-episodes"] });
     void queryClient.invalidateQueries({ queryKey: ["snapshot", activeDeviceId] });
     void queryClient.invalidateQueries({ queryKey: ["history", activeDeviceId] });
     void queryClient.invalidateQueries({ queryKey: ["station-config", activeDeviceId] });
@@ -331,20 +360,20 @@ export function App() {
     snapshotQuery.isFetching ||
     historyQuery.isFetching ||
     stationsQuery.isFetching ||
-    mapStationsQuery.isFetching;
+    mapStationsQuery.isFetching ||
+    activeAlertsQuery.isFetching;
 
   const networkError =
     bootstrapQuery.error ??
     (!authFailed ? snapshotQuery.error ?? historyQuery.error : null);
 
   const tabs = [
-    { key: "history", label: "Lịch sử theo dõi", Icon: Database },
+    { key: "history", label: "Lịch sử theo dõi" },
     {
       key: "stations",
       label: `Các điểm đo (${stationsQuery.data?.items.length ?? 0})`,
-      Icon: Activity,
     },
-    { key: "tech", label: "Thông tin hệ thống", Icon: Cpu },
+    { key: "tech", label: "Thông tin hệ thống" },
   ] as const;
 
   const isModelReady = Boolean(
@@ -396,6 +425,7 @@ export function App() {
       ) : effectiveView === "map" ? (
         <FloodMapView
           stations={mapStationsQuery.data?.items ?? []}
+          activeAlerts={activeAlerts}
           activeDeviceId={activeDeviceId}
           liveMaxAgeSeconds={
             bootstrap?.live_max_age_seconds ?? DEFAULT_LIVE_MAX_AGE_SECONDS
@@ -425,14 +455,23 @@ export function App() {
         />
 
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-          <div className="lg:col-span-7">
+          {activeStationEpisode && (
+            <div className="lg:col-span-4">
+              <AlertEpisodeCard
+                episode={activeStationEpisode}
+                dataLost={activeStationZone.isDataLost}
+                dataLostReason={activeStationZone.reason}
+              />
+            </div>
+          )}
+          <div className={activeStationEpisode ? "lg:col-span-4" : "lg:col-span-7"}>
             <AlertHero
               latest={latest}
               status={operatorStatus}
               modelReady={isModelReady}
             />
           </div>
-          <div className="lg:col-span-5">
+          <div className={activeStationEpisode ? "lg:col-span-4" : "lg:col-span-5"}>
             <WaterGauge
               currentLevelCm={measurement?.water_level_cm ?? null}
               warningLevelCm={warningLevelCm}
@@ -473,7 +512,7 @@ export function App() {
             aria-label="Dữ liệu quan trắc và chẩn đoán"
             className="flex flex-wrap items-center gap-1 border-b border-obs-border px-4 pt-1.5"
           >
-            {tabs.map(({ key, label, Icon }) => {
+            {tabs.map(({ key, label }) => {
               const active = activeTab === key;
               return (
                 <button
@@ -482,13 +521,12 @@ export function App() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveTab(key)}
-                  className={`inline-flex h-9 items-center gap-1.5 border-b-2 px-3 text-xs font-semibold transition-colors ${
+                  className={`inline-flex h-9 items-center border-b-2 px-3 text-xs font-semibold transition-colors ${
                     active
                       ? "border-obs-accent text-obs-accent"
                       : "border-transparent text-obs-secondary hover:text-obs-primary"
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{label}</span>
                 </button>
               );
@@ -502,13 +540,18 @@ export function App() {
                 rows={historyRows}
                 activeForecasts={activeForecasts}
                 auth={auth}
+                closedEpisodes={alertEpisodesQuery.data?.history ?? []}
               />
             )}
             {activeTab === "stations" && (
               <StationsTab
                 stations={stationsQuery.data?.items ?? []}
+                mapStations={mapStationsQuery.data?.items ?? []}
                 stationNames={stationNames}
                 selectedDeviceId={activeDeviceId}
+                liveMaxAgeSeconds={
+                  bootstrap?.live_max_age_seconds ?? DEFAULT_LIVE_MAX_AGE_SECONDS
+                }
                 onSelect={(id) => {
                   setSelectedDeviceId(id);
                   setActiveTab("history");

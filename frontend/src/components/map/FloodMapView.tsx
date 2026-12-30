@@ -2,30 +2,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
-  AlertOctagon,
-  AlertTriangle,
   ArrowUpRight,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Clock,
-  CloudRain,
-  Eye,
-  EyeOff,
-  FlaskConical,
-  Layers,
   Loader2,
   LocateFixed,
   MapPin,
   Minus,
   Plus,
-  Radio,
   Search,
-  Sparkles,
-  Waves,
   X,
 } from "lucide-react";
-import type { MapStationItem, TelemetryItem } from "../../api/types";
+import type { AlertEpisode, MapStationItem, TelemetryItem } from "../../api/types";
 import { selectModelForecasts, type ValidatedForecast } from "../../lib/forecast";
 import { formatStationDisplayName } from "../../lib/format";
 import { geocodePlaces } from "../../lib/geocoding";
@@ -34,8 +22,13 @@ import {
   DEFAULT_MAP_ZOOM,
   type SavedUserLocation,
 } from "../../lib/mapDefaults";
-import { getOperatorStatus, type OperatorState } from "../../lib/operatorStatus";
+import {
+  getStationMapZoneStatus,
+  type OperatorState,
+  type StationMapZoneStatus,
+} from "../../lib/operatorStatus";
 import { useNowMs } from "../../lib/useNowMs";
+import { ActiveAlertCardsPanel } from "../status/AlertHero";
 
 type MapMetricMode = "water" | "rain" | "forecast";
 type BaseLayerKey = "street" | "satellite";
@@ -64,12 +57,15 @@ interface ResolvedMapStation {
   latest: TelemetryItem | null;
   measurement: TelemetryItem | null;
   forecasts: Record<number, ValidatedForecast>;
+  activeEpisode: AlertEpisode | null;
+  zoneStatus: StationMapZoneStatus;
   operatorState: OperatorState;
   statusLabel: string;
 }
 
 interface FloodMapViewProps {
   stations: MapStationItem[];
+  activeAlerts: AlertEpisode[];
   activeDeviceId: string;
   liveMaxAgeSeconds: number;
   runtimeMode: "real" | "demo";
@@ -146,6 +142,35 @@ function buildClientDemoStations(
   anchorLng: number,
   nowIso: string,
 ): ResolvedMapStation[] {
+  const bacLatest: TelemetryItem = {
+    device_id: "sim-station-bac",
+    timestamp: nowIso,
+    server_timestamp: nowIso,
+    water_level_cm: 28.4,
+    rain_rate_mmh: 42.0,
+    quality_status: "valid",
+    alert_level: 1,
+    alert_source: "model",
+    water_valid: true,
+    rain_valid: true,
+    stale: false,
+  };
+  const namLatest: TelemetryItem = {
+    device_id: "sim-station-nam",
+    timestamp: nowIso,
+    server_timestamp: nowIso,
+    water_level_cm: 14.2,
+    rain_rate_mmh: 6.5,
+    quality_status: "valid",
+    alert_level: 0,
+    alert_source: "model",
+    water_valid: true,
+    rain_valid: true,
+    stale: false,
+  };
+  const bacZone = getStationMapZoneStatus(bacLatest, null);
+  const namZone = getStationMapZoneStatus(namLatest, null);
+
   return [
     {
       device_id: "sim-station-bac",
@@ -158,19 +183,7 @@ function buildClientDemoStations(
       warning_level_cm: 30,
       overflow_level_cm: 40,
       last_seen_at: nowIso,
-      latest: {
-        device_id: "sim-station-bac",
-        timestamp: nowIso,
-        server_timestamp: nowIso,
-        water_level_cm: 28.4,
-        rain_rate_mmh: 42.0,
-        quality_status: "valid",
-        alert_level: 1,
-        alert_source: "model",
-        water_valid: true,
-        rain_valid: true,
-        stale: false,
-      },
+      latest: bacLatest,
       measurement: {
         device_id: "sim-station-bac",
         timestamp: nowIso,
@@ -183,8 +196,10 @@ function buildClientDemoStations(
         30: { horizon_seconds: 30, level_cm: 31.2, status: "ready" },
         60: { horizon_seconds: 60, level_cm: 33.6, status: "ready" },
       },
-      operatorState: "warning",
-      statusLabel: "Cảnh báo",
+      activeEpisode: null,
+      zoneStatus: bacZone,
+      operatorState: bacZone.state,
+      statusLabel: bacZone.label,
     },
     {
       device_id: "sim-station-nam",
@@ -197,19 +212,7 @@ function buildClientDemoStations(
       warning_level_cm: 30,
       overflow_level_cm: 40,
       last_seen_at: nowIso,
-      latest: {
-        device_id: "sim-station-nam",
-        timestamp: nowIso,
-        server_timestamp: nowIso,
-        water_level_cm: 14.2,
-        rain_rate_mmh: 6.5,
-        quality_status: "valid",
-        alert_level: 0,
-        alert_source: "model",
-        water_valid: true,
-        rain_valid: true,
-        stale: false,
-      },
+      latest: namLatest,
       measurement: {
         device_id: "sim-station-nam",
         timestamp: nowIso,
@@ -222,51 +225,12 @@ function buildClientDemoStations(
         30: { horizon_seconds: 30, level_cm: 14.8, status: "ready" },
         60: { horizon_seconds: 60, level_cm: 15.1, status: "ready" },
       },
-      operatorState: "normal",
-      statusLabel: "Trong ngưỡng",
+      activeEpisode: null,
+      zoneStatus: namZone,
+      operatorState: namZone.state,
+      statusLabel: namZone.label,
     },
   ];
-}
-
-function getPinPalette(state: OperatorState) {
-  if (state === "danger") {
-    return {
-      bg: "#DC2626",
-      text: "#FFFFFF",
-      border: "#991B1B",
-      circleStroke: "#DC2626",
-      circleFill: "#EF4444",
-      shortTag: "NGUY HIỂM",
-    };
-  }
-  if (state === "warning") {
-    return {
-      bg: "#D97706",
-      text: "#FFFFFF",
-      border: "#92400E",
-      circleStroke: "#D97706",
-      circleFill: "#F59E0B",
-      shortTag: "CẢNH BÁO",
-    };
-  }
-  if (state === "normal") {
-    return {
-      bg: "#059669",
-      text: "#FFFFFF",
-      border: "#065F46",
-      circleStroke: "#059669",
-      circleFill: "#10B981",
-      shortTag: "ỔN ĐỊNH",
-    };
-  }
-  return {
-    bg: "#475569",
-    text: "#FFFFFF",
-    border: "#334155",
-    circleStroke: "#64748B",
-    circleFill: "#94A3B8",
-    shortTag: state === "stale" ? "ĐÃ CŨ" : "CHỜ SỐ ĐO",
-  };
 }
 
 function formatPinMetric(
@@ -274,7 +238,8 @@ function formatPinMetric(
   mode: MapMetricMode,
 ): string {
   const staleOrMissing =
-    station.operatorState === "waiting" || station.operatorState === "stale";
+    station.zoneStatus.visualState === "gray" &&
+    station.operatorState !== "unknown";
 
   if (mode === "rain") {
     if (staleOrMissing || !station.latest || !station.latest.rain_valid) {
@@ -295,7 +260,7 @@ function formatPinMetric(
   }
 
   if (!station.measurement) return "Chờ số đo";
-  if (station.operatorState === "stale") {
+  if (station.zoneStatus.isDataLost) {
     return `${station.measurement.water_level_cm.toFixed(1)} cm (cũ)`;
   }
   return `${station.measurement.water_level_cm.toFixed(1)} cm`;
@@ -306,30 +271,36 @@ function createStationDivIcon(
   metricMode: MapMetricMode,
   isSelected: boolean,
 ): L.DivIcon {
-  const palette = getPinPalette(station.operatorState);
+  const { palette, sublabel, lastAlertSummary } = station.zoneStatus;
   const metricText = escapeHtml(formatPinMetric(station, metricMode));
   const titleText = escapeHtml(station.display_name);
-  const simBadge =
-    station.source_type === "simulated"
-      ? `<span style="background:#E7F0FF;color:#0866FF;border:1px solid rgba(8,102,255,0.28);border-radius:4px;padding:0 4px;font-size:9px;font-weight:700;letter-spacing:0.03em">MÔ PHỎNG</span>`
+
+  const shortLastTime = lastAlertSummary
+    ? lastAlertSummary.timeText.split(" · ")[0]
+    : "";
+  const noteLine = sublabel
+    ? `<div style="margin-top:1.5px;font-size:8.5px;font-weight:600;color:${palette.border};">${escapeHtml(sublabel)}</div>`
+    : lastAlertSummary
+      ? `<div style="margin-top:1.5px;font-size:8.5px;font-weight:600;color:${lastAlertSummary.level === 2 ? "#B91C1C" : "#B45309"};">Cuối: ${escapeHtml(lastAlertSummary.label)} · ${escapeHtml(shortLastTime)}</div>`
       : "";
 
   const selectedOutline = isSelected
-    ? "box-shadow: 0 0 0 2.5px #0866FF, 0 8px 20px rgba(28,43,51,0.22); transform: translate(-50%, -100%) scale(1.04);"
-    : "box-shadow: 0 6px 16px rgba(28,43,51,0.18); transform: translate(-50%, -100%);";
+    ? "box-shadow: 0 0 0 2px #0866FF, 0 6px 16px rgba(28,43,51,0.2); transform: translate(-50%, -100%) scale(1.03);"
+    : "box-shadow: 0 4px 12px rgba(28,43,51,0.16); transform: translate(-50%, -100%);";
 
   const html = `
     <div style="position:relative;width:0;height:0;">
-      <div style="position:absolute;left:0;top:-8px;${selectedOutline}background:#FFFFFF;border:1.5px solid ${palette.border};border-radius:8px;padding:4px 7px;white-space:nowrap;cursor:pointer;transition:transform 120ms ease;">
-        <div style="display:flex;align-items:center;gap:5px;">
-          <span style="background:${palette.bg};color:${palette.text};border-radius:5px;padding:1px 6px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;">${metricText}</span>
-          ${simBadge}
+      <div style="position:absolute;left:0;top:-7px;${selectedOutline}background:#FFFFFF;border:1.5px solid ${palette.border};border-radius:7px;padding:3px 6px;white-space:nowrap;cursor:pointer;transition:transform 120ms ease;">
+        <div style="display:flex;align-items:center;gap:4px;">
+          <span style="background:${palette.bg};color:${palette.text};border-radius:4px;padding:0.5px 5px;font-family:'JetBrains Mono',monospace;font-size:10.5px;font-weight:700;">${metricText}</span>
+          <span style="max-width:116px;overflow:hidden;text-overflow:ellipsis;font-size:10px;font-weight:600;color:#1C2B33;">${titleText}</span>
         </div>
-        <div style="margin-top:2px;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px;font-weight:600;color:#1C2B33;">
-          <span style="max-width:135px;overflow:hidden;text-overflow:ellipsis;">${titleText}</span>
-          <span style="font-family:'JetBrains Mono',monospace;font-size:9px;color:#606770;">${palette.shortTag}</span>
+        <div style="margin-top:1px;display:flex;align-items:center;justify-content:space-between;gap:6px;font-family:'JetBrains Mono',monospace;font-size:8.5px;font-weight:700;color:${palette.border};">
+          <span>${escapeHtml(palette.shortTag)}</span>
+          ${station.source_type === "real" ? `<span style="color:#047857;font-weight:600;">THỰC</span>` : `<span style="color:#0866FF;font-weight:600;">MÔ PHỎNG</span>`}
         </div>
-        <div style="position:absolute;left:50%;bottom:-6px;margin-left:-5px;width:10px;height:10px;background:#FFFFFF;border-right:1.5px solid ${palette.border};border-bottom:1.5px solid ${palette.border};transform:rotate(45deg);"></div>
+        ${noteLine}
+        <div style="position:absolute;left:50%;bottom:-5px;margin-left:-4.5px;width:9px;height:9px;background:#FFFFFF;border-right:1.5px solid ${palette.border};border-bottom:1.5px solid ${palette.border};transform:rotate(45deg);"></div>
       </div>
     </div>
   `;
@@ -395,6 +366,7 @@ function parseCoordQuery(raw: string): { lat: number; lng: number } | null {
 
 export function FloodMapView({
   stations,
+  activeAlerts,
   activeDeviceId,
   liveMaxAgeSeconds,
   userLocation,
@@ -454,6 +426,16 @@ export function FloodMapView({
     setFocusedId(activeDeviceId);
   }, [activeDeviceId]);
 
+  const activeAlertByDevice = useMemo(() => {
+    const map: Record<string, AlertEpisode> = {};
+    for (const ep of activeAlerts) {
+      if (ep.status === "active") {
+        map[ep.device_id] = ep;
+      }
+    }
+    return map;
+  }, [activeAlerts]);
+
   const realStations = useMemo<ResolvedMapStation[]>(() => {
     return stations.map((item) => {
       const rawLatest = item.current_inference ?? item.last_received ?? null;
@@ -462,7 +444,14 @@ export function FloodMapView({
         rawLatest && stale && !rawLatest.stale
           ? { ...rawLatest, stale: true }
           : rawLatest;
-      const op = getOperatorStatus(latest);
+      const activeEpisode =
+        activeAlertByDevice[item.device_id] ??
+        (item.active_alert_episode?.status === "active"
+          ? item.active_alert_episode
+          : null);
+      const zoneStatus = getStationMapZoneStatus(latest, activeEpisode, {
+        offline: item.device_liveness?.online === false,
+      });
       const { selected } = selectModelForecasts(latest?.inference);
 
       return {
@@ -485,11 +474,24 @@ export function FloodMapView({
         latest,
         measurement: item.current_measurement ?? null,
         forecasts: stale ? {} : selected,
-        operatorState: op.state,
-        statusLabel: op.label,
+        activeEpisode,
+        zoneStatus,
+        operatorState: zoneStatus.state,
+        statusLabel: zoneStatus.label,
       };
     });
-  }, [stations, liveMaxAgeSeconds, nowMs]);
+  }, [stations, activeAlertByDevice, liveMaxAgeSeconds, nowMs]);
+
+  const stationDataLoss = useMemo(() => {
+    const map: Record<string, { lost: boolean; reason: string | null }> = {};
+    for (const st of realStations) {
+      map[st.device_id] = {
+        lost: st.zoneStatus.isDataLost,
+        reason: st.zoneStatus.reason,
+      };
+    }
+    return map;
+  }, [realStations]);
 
   const demoAnchor = useMemo<[number, number]>(() => {
     if (userLocation) return [userLocation.lat, userLocation.lng];
@@ -630,7 +632,7 @@ export function FloodMapView({
     for (const station of allStations) {
       if (station.latitude === null || station.longitude === null) continue;
       const isSelected = focusedId === station.device_id;
-      const palette = getPinPalette(station.operatorState);
+      const { palette } = station.zoneStatus;
 
       // Monitoring radius circle around each placed device
       L.circle([station.latitude, station.longitude], {
@@ -978,7 +980,7 @@ export function FloodMapView({
                         className="flex w-full items-start gap-2.5 rounded-obs-sm px-2.5 py-2 text-left transition-colors hover:bg-obs-bg"
                       >
                         {item.kind === "station" ? (
-                          <Radio className="mt-0.5 h-3.5 w-3.5 shrink-0 text-obs-accent" aria-hidden="true" />
+                          <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-obs-accent" aria-hidden="true" />
                         ) : (
                           <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-obs-secondary" aria-hidden="true" />
                         )}
@@ -1040,12 +1042,9 @@ export function FloodMapView({
         className="absolute top-16 left-3 z-20 w-72 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-obs-lg border border-obs-border bg-obs-surface/95 shadow-lg backdrop-blur-xs md:top-3"
       >
         <div className="flex items-center justify-between border-b border-obs-border px-3 py-2">
-          <div className="flex items-center gap-1.5">
-            <Radio className="h-3.5 w-3.5 text-obs-accent" aria-hidden="true" />
-            <span className="text-xs font-bold text-obs-primary">
-              Mạng lưới trạm ({summary.total})
-            </span>
-          </div>
+          <span className="text-xs font-bold text-obs-primary">
+            Mạng lưới trạm ({summary.total})
+          </span>
           <button
             type="button"
             aria-label={listCollapsed ? "Mở danh sách trạm" : "Thu gọn danh sách trạm"}
@@ -1095,14 +1094,7 @@ export function FloodMapView({
                         st.longitude,
                       )
                     : null;
-                const dotColor =
-                  st.operatorState === "danger"
-                    ? "bg-red-500"
-                    : st.operatorState === "warning"
-                      ? "bg-amber-500"
-                      : st.operatorState === "normal"
-                        ? "bg-emerald-500"
-                        : "bg-slate-400";
+                const dotColor = st.zoneStatus.palette.dotClass;
 
                 return (
                   <div
@@ -1137,12 +1129,35 @@ export function FloodMapView({
                             · {formatDistance(distKm)}
                           </span>
                         )}
-                        {st.source_type === "simulated" && (
-                          <span className="rounded bg-obs-accent-subtle px-1 font-mono text-[9px] font-semibold text-obs-accent">
-                            Mô phỏng
-                          </span>
-                        )}
+                        <span
+                          className={`rounded px-1 font-mono text-[9px] font-semibold ${
+                            st.source_type === "simulated"
+                              ? "bg-obs-accent-subtle text-obs-accent"
+                              : "bg-emerald-50 text-emerald-700"
+                          }`}
+                        >
+                          {st.source_type === "simulated" ? "Mô phỏng" : "Thực"}
+                        </span>
                       </div>
+                      {st.zoneStatus.sublabel && (
+                        <div className="mt-0.5 pl-3.5 text-[10px] font-medium text-amber-800">
+                          {st.zoneStatus.sublabel}
+                        </div>
+                      )}
+                      {st.zoneStatus.lastAlertSummary && (
+                        <div
+                          className={`mt-0.5 pl-3.5 text-[10px] font-medium ${
+                            st.zoneStatus.lastAlertSummary.level === 2
+                              ? "text-red-700"
+                              : "text-amber-700"
+                          }`}
+                        >
+                          Cảnh báo cuối: {st.zoneStatus.lastAlertSummary.label} ·{" "}
+                          <span className="font-mono tabular-nums">
+                            {st.zoneStatus.lastAlertSummary.timeText}
+                          </span>
+                        </div>
+                      )}
                     </button>
 
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -1171,20 +1186,6 @@ export function FloodMapView({
             <div className="flex items-center justify-between gap-2 border-t border-obs-border bg-obs-bg/70 px-3 py-2">
               <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-obs-sm transition-all duration-300 ${
-                    showDemoStations
-                      ? "bg-obs-accent-subtle text-obs-accent"
-                      : "bg-obs-elevated/80 text-obs-secondary"
-                  }`}
-                  aria-hidden="true"
-                >
-                  <FlaskConical
-                    className={`h-3.5 w-3.5 transition-transform duration-300 ease-out ${
-                      showDemoStations ? "-rotate-6 scale-105" : "rotate-0 scale-100"
-                    }`}
-                  />
-                </span>
-                <span
                   className={`truncate text-[11px] transition-colors duration-200 ${
                     showDemoStations
                       ? "font-semibold text-obs-primary"
@@ -1211,70 +1212,73 @@ export function FloodMapView({
                 aria-label="Hiện hoặc ẩn trạm mẫu minh hoạ"
                 title={showDemoStations ? "Ẩn trạm mẫu minh hoạ" : "Hiện trạm mẫu minh hoạ"}
                 onClick={() => onToggleDemoStations(!showDemoStations)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-all duration-300 ease-out active:scale-95 ${
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
                   showDemoStations
-                    ? "border-obs-accent bg-obs-accent shadow-[0_2px_8px_rgba(8,102,255,0.28)]"
+                    ? "border-obs-accent bg-obs-accent"
                     : "border-obs-border bg-obs-elevated hover:border-obs-accent/40"
                 }`}
               >
                 <span
-                  className={`pointer-events-none relative flex h-4.5 w-4.5 items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
-                    showDemoStations ? "translate-x-[22px]" : "translate-x-[2px]"
+                  className={`pointer-events-none block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                    showDemoStations ? "translate-x-[18px]" : "translate-x-[2px]"
                   }`}
-                >
-                  <Eye
-                    className={`absolute h-2.5 w-2.5 text-obs-accent transition-all duration-200 ${
-                      showDemoStations
-                        ? "scale-100 rotate-0 opacity-100"
-                        : "scale-50 -rotate-45 opacity-0"
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <EyeOff
-                    className={`absolute h-2.5 w-2.5 text-obs-secondary transition-all duration-200 ${
-                      showDemoStations
-                        ? "scale-50 rotate-45 opacity-0"
-                        : "scale-100 rotate-0 opacity-100"
-                    }`}
-                    aria-hidden="true"
-                  />
-                </span>
+                />
               </button>
             </div>
           </>
         )}
       </aside>
 
-      {/* Top-Right Compact Metric Switcher */}
-      <div
-        role="group"
-        aria-label="Số liệu hiển thị trên pin bản đồ"
-        className="absolute top-16 right-3 z-20 hidden items-center gap-0.5 rounded-obs-md border border-obs-border bg-obs-surface/95 p-1 shadow-md backdrop-blur-xs md:top-3 md:inline-flex"
-      >
-        {(
-          [
-            { key: "water", label: "Mực nước", Icon: Waves },
-            { key: "rain", label: "Lượng mưa", Icon: CloudRain },
-            { key: "forecast", label: "Dự báo", Icon: Sparkles },
-          ] as const
-        ).map(({ key, label, Icon }) => {
-          const active = metricMode === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setMetricMode(key)}
-              className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-obs-sm px-2.5 text-xs font-semibold transition-colors ${
-                active
-                  ? "bg-obs-accent text-obs-on-accent"
-                  : "text-obs-secondary hover:bg-obs-elevated hover:text-obs-primary"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{label}</span>
-            </button>
-          );
-        })}
+      {/* Top-Right Compact Metric Switcher + Event-driven Active Alert Cards */}
+      <div className="pointer-events-none absolute top-16 right-3 z-20 flex flex-col items-end gap-2 md:top-3">
+        <div
+          role="group"
+          aria-label="Số liệu hiển thị trên pin bản đồ"
+          className="pointer-events-auto hidden items-center gap-0.5 rounded-obs-md border border-obs-border bg-obs-surface/95 p-1 shadow-md backdrop-blur-xs md:inline-flex"
+        >
+          {(
+            [
+              { key: "water", label: "Mực nước" },
+              { key: "rain", label: "Lượng mưa" },
+              { key: "forecast", label: "Dự báo" },
+            ] as const
+          ).map(({ key, label }) => {
+            const active = metricMode === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setMetricMode(key)}
+                className={`inline-flex h-8 items-center whitespace-nowrap rounded-obs-sm px-2.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? "bg-obs-accent text-obs-on-accent"
+                    : "text-obs-secondary hover:bg-obs-elevated hover:text-obs-primary"
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        {activeAlerts.length > 0 && (
+          <div className="pointer-events-auto">
+            <ActiveAlertCardsPanel
+              episodes={activeAlerts}
+              stationDataLoss={stationDataLoss}
+              onFocusStation={(targetId) => {
+                const match = realStations.find((s) => s.device_id === targetId);
+                if (match) {
+                  handleFocusStation(match);
+                } else {
+                  setFocusedId(targetId);
+                  onSelectStation(targetId);
+                }
+              }}
+              onOpenStationDetail={onOpenStationDetail}
+            />
+          </div>
+        )}
       </div>
 
       {/* Bottom-Right Essential Map Controls: Basemap + GPS Locate + Zoom */}
@@ -1285,7 +1289,6 @@ export function FloodMapView({
           aria-label="Lớp nền bản đồ"
           className="inline-flex h-10 items-center gap-0.5 rounded-obs-md border border-obs-border bg-obs-surface/95 p-1 shadow-md backdrop-blur-xs"
         >
-          <Layers className="mx-1.5 h-3.5 w-3.5 shrink-0 text-obs-secondary" aria-hidden="true" />
           {(
             [
               { key: "street", label: "Bản đồ" },
@@ -1359,22 +1362,25 @@ export function FloodMapView({
       </div>
 
       {/* Bottom-Left Compact Legend Bar */}
-      <div className="pointer-events-auto absolute bottom-3 left-3 z-20 hidden items-center gap-3.5 rounded-obs-md border border-obs-border bg-obs-surface/95 px-3 py-1.5 text-[11px] shadow-md backdrop-blur-xs sm:flex">
-        <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
-          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-          Trong ngưỡng
+      <div className="pointer-events-auto absolute bottom-3 left-3 z-20 hidden flex-wrap items-center gap-x-3 gap-y-1 rounded-obs-md border border-obs-border bg-obs-surface/95 px-3 py-1.5 text-[11px] shadow-md backdrop-blur-xs sm:flex">
+        <span className="border-r border-obs-border pr-2.5 font-semibold text-obs-primary">
+          Vùng giám sát của trạm ({STATION_RADIUS_METERS} m)
         </span>
-        <span className="inline-flex items-center gap-1 font-medium text-amber-700">
-          <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
+          <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+          Bình thường
+        </span>
+        <span className="inline-flex items-center gap-1.5 font-medium text-amber-700">
+          <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
           Cảnh báo
         </span>
-        <span className="inline-flex items-center gap-1 font-medium text-red-700">
-          <AlertOctagon className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className="inline-flex items-center gap-1.5 font-medium text-red-700">
+          <span className="h-2 w-2 rounded-full bg-red-500" aria-hidden="true" />
           Nguy hiểm
         </span>
-        <span className="inline-flex items-center gap-1 font-medium text-slate-600">
-          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-          Chờ / Đã cũ
+        <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+          <span className="h-2 w-2 rounded-full bg-slate-400" aria-hidden="true" />
+          Mất kết nối / Đã cũ
         </span>
       </div>
     </div>

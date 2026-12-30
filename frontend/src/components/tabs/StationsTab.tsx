@@ -1,28 +1,34 @@
-import { Radio } from "lucide-react";
-import type { StationSummary } from "../../api/types";
+import type { MapStationItem, StationSummary } from "../../api/types";
 import {
   formatRelativeSeconds,
   formatStationDisplayName,
   formatVnDateTime,
 } from "../../lib/format";
+import { getStationMapZoneStatus } from "../../lib/operatorStatus";
 import { useNowMs } from "../../lib/useNowMs";
 
-const STATION_ONLINE_THRESHOLD_MS = 20_000;
+const DEFAULT_STATION_ONLINE_SECONDS = 20;
 
 interface StationsTabProps {
   stations: StationSummary[];
+  mapStations?: MapStationItem[];
   stationNames?: Record<string, string>;
   selectedDeviceId: string;
+  liveMaxAgeSeconds?: number;
   onSelect: (deviceId: string) => void;
 }
 
 export function StationsTab({
   stations,
+  mapStations = [],
   stationNames = {},
   selectedDeviceId,
+  liveMaxAgeSeconds = DEFAULT_STATION_ONLINE_SECONDS,
   onSelect,
 }: StationsTabProps) {
   const nowMs = useNowMs();
+  const onlineThresholdMs = Math.max(liveMaxAgeSeconds, 1) * 1000;
+  const mapStationById = new Map(mapStations.map((item) => [item.device_id, item]));
 
   if (stations.length === 0) {
     return (
@@ -36,9 +42,49 @@ export function StationsTab({
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {stations.map((station) => {
         const isSelected = station.device_id === selectedDeviceId;
-        const lastMs = station.last_seen_at ? Date.parse(station.last_seen_at) : NaN;
-        const isOnline =
-          Number.isFinite(lastMs) && nowMs - lastMs <= STATION_ONLINE_THRESHOLD_MS;
+        const detail = mapStationById.get(station.device_id);
+        const rawLatest = detail?.current_inference ?? detail?.last_received ?? null;
+        const packetTs = rawLatest?.timestamp ? Date.parse(rawLatest.timestamp) : NaN;
+        const packetStale =
+          Boolean(rawLatest?.stale) ||
+          (Number.isFinite(packetTs) && nowMs - packetTs > onlineThresholdMs);
+        const evaluatedLatest =
+          rawLatest && packetStale && !rawLatest.stale
+            ? { ...rawLatest, stale: true }
+            : rawLatest;
+
+        const zone = detail
+          ? getStationMapZoneStatus(evaluatedLatest, detail.active_alert_episode, {
+              offline: detail.device_liveness?.online === false,
+            })
+          : null;
+
+        const lastTimeIso = rawLatest?.timestamp ?? station.last_seen_at;
+        const lastMs = lastTimeIso ? Date.parse(lastTimeIso) : NaN;
+        const fallbackOnline =
+          Number.isFinite(lastMs) && nowMs - lastMs <= onlineThresholdMs;
+
+        const badgeLabel = zone
+          ? zone.label
+          : fallbackOnline
+            ? "Đang cập nhật"
+            : "Chờ dữ liệu";
+        const badgeStyle = zone
+          ? zone.visualState === "danger"
+            ? "bg-red-50 text-red-700"
+            : zone.visualState === "warning"
+              ? "bg-amber-50 text-amber-700"
+              : zone.visualState === "normal"
+                ? "bg-emerald-50 text-emerald-700"
+                : "bg-obs-elevated text-obs-secondary"
+          : fallbackOnline
+            ? "bg-emerald-50 text-emerald-700"
+            : "bg-obs-elevated text-obs-secondary";
+        const dotStyle = zone
+          ? zone.palette.dotClass
+          : fallbackOnline
+            ? "bg-emerald-500"
+            : "bg-slate-400";
 
         return (
           <button
@@ -53,8 +99,8 @@ export function StationsTab({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Radio
-                  className={`h-4 w-4 ${isOnline ? "text-emerald-600" : "text-obs-secondary"}`}
+                <span
+                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${dotStyle}`}
                   aria-hidden="true"
                 />
                 <span className="text-sm font-bold text-obs-primary">
@@ -65,13 +111,9 @@ export function StationsTab({
                 </span>
               </div>
               <span
-                className={`rounded-obs-sm px-2 py-0.5 text-[11px] font-medium ${
-                  isOnline
-                    ? "bg-emerald-50 text-emerald-700"
-                    : "bg-obs-elevated text-obs-secondary"
-                }`}
+                className={`rounded-obs-sm px-2 py-0.5 text-[11px] font-medium ${badgeStyle}`}
               >
-                {isOnline ? "Đang cập nhật" : "Chờ dữ liệu"}
+                {badgeLabel}
               </span>
             </div>
 
@@ -79,12 +121,12 @@ export function StationsTab({
               <div>
                 Gần nhất:{" "}
                 <span className="font-medium text-obs-primary">
-                  {formatRelativeSeconds(station.last_seen_at, nowMs)}
+                  {formatRelativeSeconds(lastTimeIso, nowMs)}
                 </span>
               </div>
-              {station.last_seen_at && (
+              {lastTimeIso && (
                 <div className="mt-0.5 font-mono text-[11px] tabular-nums">
-                  {formatVnDateTime(station.last_seen_at)}
+                  {formatVnDateTime(lastTimeIso)}
                 </div>
               )}
             </div>

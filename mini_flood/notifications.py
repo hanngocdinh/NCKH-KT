@@ -5,7 +5,7 @@ import smtplib
 import threading
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
-from typing import Callable
+from typing import Any, Callable
 
 import requests
 
@@ -141,6 +141,7 @@ class AlertManager:
         self.db = db
         self.settings = settings
         self.model_version = "unavailable"
+        self.last_episode_change: dict[str, Any] | None = None
 
     def evaluate_sensor_health(
         self,
@@ -218,7 +219,7 @@ class AlertManager:
                 1,
                 f"[GIÁM SÁT MỰC NƯỚC]\nMẤT DỮ LIỆU THIẾT BỊ\nTrạm: {device_id}\nKhông có gói mới trong hơn {max_age_seconds} giây.",
             )
-            self.db.set_state(key, {"online": False, "last_seen_at": last_raw})
+            self.db.set_state(key, {"online": False, "last_seen_at": last_raw, "offline_at": stamp})
             queued += int(alert_id is not None)
         return queued
 
@@ -300,6 +301,7 @@ class AlertManager:
         sensor_entering: bool = False,
         allow_release: bool = True,
     ) -> tuple[int, int | None]:
+        self.last_episode_change = None
         state_key = f"alert_state:{device_id}"
         state = self.db.get_state(
             state_key,
@@ -411,10 +413,45 @@ class AlertManager:
             timestamp, forecasts, features, station, current, main_factor, event_type,
             alert_source=alert_source, device_id=device_id
         )
-        event_key = f"{device_id}:{telemetry_id}:{event_type}:{current}"
+        created_at = delivery_now.isoformat()
+        event_ref = telemetry_id if telemetry_id is not None else timestamp
+        event_key = f"{device_id}:{event_ref}:{event_type}:{current}"
         alert_id = self.db.enqueue_alert(
-            telemetry_id, device_id, event_key, event_type, current, message
+            telemetry_id, device_id, event_key, event_type, current, message,
+            created_at=created_at,
         )
+        if alert_id is not None and event_type in self.db.FLOOD_EPISODE_EVENT_TYPES:
+            if event_type == "sensor_overflow":
+                episode_reason = "Số đo thực tế xác nhận mực nước đạt mức tràn"
+            elif event_type == "surge_update":
+                episode_reason = "Mực nước tiếp tục dâng cao vượt mức tràn"
+            elif event_type == "recovery" and current == 1:
+                episode_reason = "Đã hạ từ mức Nguy hiểm xuống Cảnh báo"
+            elif event_type == "recovery" and current == 0:
+                episode_reason = "Mực nước đã hạ về mức Bình thường"
+            elif alert_source == "sensor_rule":
+                episode_reason = main_factor
+            else:
+                threshold_label = "mức tràn" if current == 2 else "ngưỡng cảnh báo"
+                if main_factor and main_factor != "Mực nước và mưa đang ổn định":
+                    episode_reason = f"Dự báo AI vượt {threshold_label} ({main_factor})"
+                else:
+                    episode_reason = f"Dự báo AI vượt {threshold_label}"
+            self.last_episode_change = self.db.record_alert_episode_event(
+                device_id=device_id,
+                alert_id=alert_id,
+                telemetry_id=telemetry_id,
+                event_type=event_type,
+                alert_level=current,
+                alert_source=alert_source,
+                reason=episode_reason,
+                created_at=created_at,
+                measured_at=timestamp,
+                water_level_cm=features.get("water_level_cm"),
+                rain_rate_mmh=features.get("rain_rate_mmh"),
+                forecasts=forecasts,
+                station=station,
+            )
         return current, alert_id
 
     def enqueue_test(self, device_id: str) -> int | None:

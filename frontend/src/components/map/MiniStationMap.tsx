@@ -10,6 +10,7 @@ export interface MiniMapPin {
   lat: number;
   lng: number;
   state: OperatorState;
+  label?: string;
 }
 
 interface MiniStationMapProps {
@@ -83,6 +84,10 @@ export function MiniStationMap({ pins, onOpenFullMap }: MiniStationMapProps) {
         fillOpacity: 0.14,
       }).addTo(layer);
 
+      const tooltipText = pin.label ? `${pin.name} · ${pin.label}` : pin.name;
+      const tooltipEl = document.createElement("span");
+      tooltipEl.textContent = tooltipText;
+
       L.circleMarker([pin.lat, pin.lng], {
         radius: 7,
         color: "#FFFFFF",
@@ -90,7 +95,7 @@ export function MiniStationMap({ pins, onOpenFullMap }: MiniStationMapProps) {
         fillColor: PIN_COLORS[pin.state],
         fillOpacity: 1,
       })
-        .bindTooltip(pin.name, {
+        .bindTooltip(tooltipEl, {
           permanent: true,
           direction: "top",
           offset: [0, -8],
@@ -99,11 +104,11 @@ export function MiniStationMap({ pins, onOpenFullMap }: MiniStationMapProps) {
     }
 
     if (pins.length === 1) {
-      map.setView([pins[0].lat, pins[0].lng], 16);
+      map.setView([pins[0].lat, pins[0].lng], 15);
     } else {
       map.fitBounds(
         L.latLngBounds(pins.map((p) => [p.lat, p.lng] as [number, number])),
-        { padding: [40, 40], maxZoom: 16 },
+        { paddingTopLeft: [48, 58], paddingBottomRight: [48, 30], maxZoom: 15 },
       );
     }
   }, [pins]);

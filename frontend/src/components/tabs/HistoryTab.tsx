@@ -1,20 +1,25 @@
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { downloadExperimentsCsv } from "../../api/client";
-import type { StoredAuth, TelemetryItem } from "../../api/types";
+import type { AlertEpisode, StoredAuth, TelemetryItem } from "../../api/types";
 import {
   ALERT_LABELS,
   formatHorizon,
   selectModelForecasts,
   type ValidatedForecast,
 } from "../../lib/forecast";
-import { formatQualityLabel, formatVnDateTime } from "../../lib/format";
+import {
+  formatQualityLabel,
+  formatVnDateTime,
+  formatVnEventTime,
+} from "../../lib/format";
 
 interface HistoryTabProps {
   deviceId: string;
   rows: TelemetryItem[];
   activeForecasts: Record<number, ValidatedForecast>;
   auth: StoredAuth | null;
+  closedEpisodes?: AlertEpisode[];
 }
 
 type StatusFilter = "all" | "0" | "1" | "2";
@@ -26,6 +31,7 @@ export function HistoryTab({
   rows,
   activeForecasts,
   auth,
+  closedEpisodes = [],
 }: HistoryTabProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [page, setPage] = useState(1);
@@ -76,6 +82,44 @@ export function HistoryTab({
 
   return (
     <div className="space-y-3">
+      {closedEpisodes.length > 0 && (
+        <div className="rounded-obs-md border border-obs-border bg-obs-bg/60 p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="obs-label">Đợt cảnh báo đã kết thúc ({closedEpisodes.length})</span>
+          </div>
+          <div className="space-y-2">
+            {closedEpisodes.slice(0, 5).map((ep) => (
+              <div
+                key={ep.episode_id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-obs-sm border border-obs-border bg-obs-surface px-3 py-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded-obs-sm px-1.5 py-0.5 text-[11px] font-bold ${
+                      ep.peak_level === 2
+                        ? "bg-red-50 text-red-700"
+                        : "bg-amber-50 text-amber-700"
+                    }`}
+                  >
+                    Đỉnh: {ep.peak_level === 2 ? "Nguy hiểm" : "Cảnh báo"}
+                  </span>
+                  <span className="font-medium text-obs-primary">{ep.reason}</span>
+                  {ep.water_level_cm != null && (
+                    <span className="font-mono text-[11px] tabular-nums text-obs-secondary">
+                      ({ep.water_level_cm.toFixed(1)} cm)
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums text-obs-secondary">
+                  <span>Bắt đầu: {formatVnEventTime(ep.started_at)}</span>
+                  {ep.ended_at && <span>Kết thúc: {formatVnEventTime(ep.ended_at)}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           className="flex flex-wrap items-center gap-1.5"

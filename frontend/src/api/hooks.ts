@@ -5,6 +5,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
+  fetchActiveAlerts,
+  fetchAlertEpisodes,
   fetchBootstrap,
   fetchHealth,
   fetchDeliveries,
@@ -23,6 +25,8 @@ import {
   updateStationLocation,
 } from "./client";
 import type {
+  ActiveAlertsResponse,
+  AlertEpisodeEvent,
   HistoryResponse,
   MapStationsResponse,
   NotificationSettingsUpdate,
@@ -32,6 +36,10 @@ import type {
   StoredAuth,
   TelemetryItem,
 } from "./types";
+import {
+  applyAlertEpisodeEvent,
+  mergeSingleStationEpisode,
+} from "../lib/operatorStatus";
 
 export type StreamState = "idle" | "connecting" | "connected" | "error";
 
@@ -76,6 +84,34 @@ export function useMapStations(
     queryFn: () => fetchMapStations(auth),
     enabled,
     refetchInterval: fallbackRefreshMs,
+    retry: false,
+  });
+}
+
+export function useActiveAlerts(
+  auth: StoredAuth | null,
+  enabled: boolean,
+  fallbackRefreshMs: number | false,
+) {
+  return useQuery({
+    queryKey: ["active-alerts", ...getAuthKeyParts(auth)],
+    queryFn: () => fetchActiveAlerts(auth),
+    enabled,
+    refetchInterval: fallbackRefreshMs,
+    retry: false,
+  });
+}
+
+export function useAlertEpisodes(
+  deviceId: string | undefined,
+  limit: number,
+  auth: StoredAuth | null,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["alert-episodes", deviceId ?? "all", limit, ...getAuthKeyParts(auth)],
+    queryFn: () => fetchAlertEpisodes(deviceId, limit, auth),
+    enabled,
     retry: false,
   });
 }
@@ -238,15 +274,78 @@ export function useTelemetryStream(
     let socket: WebSocket | null = null;
     let reconnectTimer: number | null = null;
     let pingTimer: number | null = null;
+    let hasConnectedOnce = false;
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${protocol}//${window.location.host}/api/v2/stream/ws`;
+
+    const handleAlertEpisodeEvent = (event: AlertEpisodeEvent) => {
+      setStreamState("connected");
+      setLastEventAt(Date.now());
+      const authParts = getAuthKeyParts(auth);
+
+      queryClient.setQueryData<ActiveAlertsResponse | undefined>(
+        ["active-alerts", ...authParts],
+        (prev) => {
+          const currentItems = prev?.items ?? [];
+          const nextItems = applyAlertEpisodeEvent(currentItems, event);
+          return {
+            server_timestamp: event.server_timestamp ?? new Date().toISOString(),
+            items: nextItems,
+          };
+        },
+      );
+
+      queryClient.setQueryData<MapStationsResponse | undefined>(
+        ["map-stations", ...authParts],
+        (prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            server_timestamp: event.server_timestamp ?? prev.server_timestamp,
+            items: prev.items.map((station) => {
+              if (station.device_id !== event.device_id) return station;
+              return {
+                ...station,
+                active_alert_episode: mergeSingleStationEpisode(
+                  station.active_alert_episode,
+                  event,
+                ),
+              };
+            }),
+          };
+        },
+      );
+
+      if (event.device_id === deviceId) {
+        queryClient.setQueryData<SnapshotResponse | undefined>(
+          ["snapshot", deviceId, ...authParts],
+          (prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              server_timestamp: event.server_timestamp ?? prev.server_timestamp,
+              active_alert_episode: mergeSingleStationEpisode(
+                prev.active_alert_episode,
+                event,
+              ),
+            };
+          },
+        );
+      }
+
+      if (event.action === "closed") {
+        void queryClient.invalidateQueries({ queryKey: ["alert-episodes"] });
+      }
+    };
 
     const handleTelemetryEvent = (event: TelemetryItem) => {
       setStreamState("connected");
       setLastEventAt(Date.now());
 
       if (event.resync_required) {
+        void queryClient.invalidateQueries({ queryKey: ["active-alerts"] });
+        void queryClient.invalidateQueries({ queryKey: ["alert-episodes"] });
         void queryClient.invalidateQueries({ queryKey: ["map-stations"] });
         void queryClient.invalidateQueries({ queryKey: ["snapshot", deviceId] });
         void queryClient.invalidateQueries({ queryKey: ["history", deviceId] });
@@ -286,6 +385,9 @@ export function useTelemetryStream(
                   event.is_live && event.water_valid
                     ? enriched
                     : station.current_measurement,
+                device_liveness: event.is_live
+                  ? { online: true, last_seen_at: event.timestamp }
+                  : station.device_liveness,
               };
             }),
           };
@@ -305,6 +407,7 @@ export function useTelemetryStream(
           };
           if (event.is_live) {
             next.current_inference = enriched;
+            next.device_liveness = { online: true, last_seen_at: event.timestamp };
           }
           if (event.is_live && event.water_valid) {
             next.current_measurement = enriched;
@@ -349,6 +452,14 @@ export function useTelemetryStream(
       socket.onopen = () => {
         if (disposed) return;
         setStreamState("connected");
+        if (hasConnectedOnce) {
+          void queryClient.invalidateQueries({ queryKey: ["active-alerts"] });
+          void queryClient.invalidateQueries({ queryKey: ["alert-episodes"] });
+          void queryClient.invalidateQueries({ queryKey: ["map-stations"] });
+          void queryClient.invalidateQueries({ queryKey: ["snapshot", deviceId] });
+          void queryClient.invalidateQueries({ queryKey: ["history", deviceId] });
+        }
+        hasConnectedOnce = true;
         pingTimer = window.setInterval(() => {
           if (socket?.readyState === WebSocket.OPEN) {
             socket.send("ping");
@@ -359,13 +470,17 @@ export function useTelemetryStream(
       socket.onmessage = (message: MessageEvent<string>) => {
         if (disposed || message.data === "pong") return;
         try {
-          const parsed = JSON.parse(message.data) as TelemetryItem;
+          const parsed = JSON.parse(message.data) as TelemetryItem | AlertEpisodeEvent;
           if (parsed.type === "connected") {
             setStreamState("connected");
             return;
           }
+          if (parsed.type === "alert_episode") {
+            handleAlertEpisodeEvent(parsed as AlertEpisodeEvent);
+            return;
+          }
           if (parsed.type === "telemetry") {
-            handleTelemetryEvent(parsed);
+            handleTelemetryEvent(parsed as TelemetryItem);
           }
         } catch {
           // Ignore malformed non-JSON frames.

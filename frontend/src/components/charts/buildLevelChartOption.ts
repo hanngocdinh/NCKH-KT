@@ -240,10 +240,10 @@ export function buildLevelChartOption({
     },
     legend: {
       top: 0,
-      right: 0,
+      left: "center",
       textStyle: { color: palette.secondaryText, fontSize: 12 },
     },
-    grid: { left: 50, right: 54, top: 42, bottom: 36 },
+    grid: { left: 50, right: 54, top: 52, bottom: 36 },
     dataZoom: [{ type: "inside", xAxisIndex: 0, filterMode: "none" }],
     xAxis: {
       type: "time",

@@ -1,12 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  BarChart3,
   Check,
   ChevronDown,
-  House,
-  LogIn,
   LogOut,
-  Map as MapIcon,
   Plus,
   RefreshCw,
   Settings,
@@ -172,40 +168,37 @@ export function Header({
               type="button"
               aria-current={activeView === "welcome" ? "page" : undefined}
               onClick={() => onChangeView("welcome")}
-              className={`inline-flex h-full items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-xs font-semibold transition-colors ${
+              className={`inline-flex h-full items-center whitespace-nowrap rounded-[6px] px-3 text-xs font-semibold transition-colors ${
                 activeView === "welcome"
                   ? "bg-obs-surface text-obs-accent shadow-2xs"
                   : "text-obs-secondary hover:text-obs-primary"
               }`}
             >
-              <House className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Giới thiệu</span>
+              Giới thiệu
             </button>
             <button
               type="button"
               aria-current={activeView === "map" ? "page" : undefined}
               onClick={() => onChangeView("map")}
-              className={`inline-flex h-full items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-xs font-semibold transition-colors ${
+              className={`inline-flex h-full items-center whitespace-nowrap rounded-[6px] px-3 text-xs font-semibold transition-colors ${
                 activeView === "map"
                   ? "bg-obs-surface text-obs-accent shadow-2xs"
                   : "text-obs-secondary hover:text-obs-primary"
               }`}
             >
-              <MapIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Bản đồ</span>
+              Bản đồ
             </button>
             <button
               type="button"
               aria-current={activeView === "station" ? "page" : undefined}
               onClick={() => onChangeView("station")}
-              className={`inline-flex h-full items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-xs font-semibold transition-colors ${
+              className={`inline-flex h-full items-center whitespace-nowrap rounded-[6px] px-3 text-xs font-semibold transition-colors ${
                 activeView === "station"
                   ? "bg-obs-surface text-obs-accent shadow-2xs"
                   : "text-obs-secondary hover:text-obs-primary"
               }`}
             >
-              <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Chi tiết trạm</span>
+              Chi tiết trạm
             </button>
           </nav>
         )}
@@ -449,10 +442,9 @@ export function Header({
             <button
               type="button"
               onClick={onOpenAuth}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-obs-md bg-obs-accent px-3.5 text-xs font-semibold text-obs-on-accent transition-opacity hover:opacity-90"
+              className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-obs-md bg-obs-accent px-3.5 text-xs font-semibold text-obs-on-accent transition-opacity hover:opacity-90"
             >
-              <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Đăng nhập</span>
+              Đăng nhập
             </button>
           )}
         </div>

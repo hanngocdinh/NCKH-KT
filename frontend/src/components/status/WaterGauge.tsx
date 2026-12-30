@@ -1,5 +1,3 @@
-import { SlidersHorizontal } from "lucide-react";
-
 interface WaterGaugeProps {
   currentLevelCm: number | null;
   warningLevelCm: number | null;
@@ -42,12 +40,12 @@ export function WaterGauge({
 
   const statusNote =
     currentLevelCm === null
-      ? "Chưa có số đo hợp lệ"
+      ? "Chưa có số đo"
       : level >= overflow
-        ? `Vượt mức tràn ${(level - overflow).toFixed(1)} cm`
+        ? `Vượt mức tràn +${(level - overflow).toFixed(1)} cm`
         : level >= warning
-          ? `Còn ${(overflow - level).toFixed(1)} cm tới mức tràn`
-          : `Còn ${(warning - level).toFixed(1)} cm tới ngưỡng cảnh báo`;
+          ? `Cách mức tràn ${(overflow - level).toFixed(1)} cm`
+          : `Cách cảnh báo ${(warning - level).toFixed(1)} cm`;
 
   return (
     <section
@@ -64,9 +62,8 @@ export function WaterGauge({
             <button
               type="button"
               onClick={onEditThresholds}
-              className="inline-flex items-center gap-1 rounded-obs-sm border border-obs-border bg-obs-elevated px-2 py-0.5 font-mono text-[10px] font-medium text-obs-primary transition-colors hover:border-obs-accent hover:text-obs-accent"
+              className="inline-flex items-center rounded-obs-sm border border-obs-border bg-obs-elevated px-2 py-0.5 text-[11px] font-medium text-obs-primary transition-colors hover:border-obs-accent hover:text-obs-accent"
             >
-              <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
               Sửa ngưỡng
             </button>
           )}
