@@ -23,7 +23,7 @@ from mini_flood.features import sensor_validity
 
 APP_TITLE = "Giám sát và cảnh báo mực nước"
 st.set_page_config(page_title=APP_TITLE, page_icon="🌊", layout="wide")
-settings = MiniFloodSettings.from_env()
+settings = MiniFloodSettings.from_env(require_database_url=False)
 api_base = os.getenv("MINI_FLOOD_API_BASE", "http://localhost:8000/api/v2").rstrip("/")
 api_headers = {"X-Device-Key": settings.device_api_key}
 

@@ -145,6 +145,10 @@ class MiniFloodDatabase:
         default_station: dict[str, Any] | None = None,
     ):
         self.pg = None
+        if isinstance(path, str) and not path.strip():
+            raise RuntimeError(
+                "MINI_FLOOD_DATABASE_URL is required (PostgreSQL/Supabase)."
+            )
         if isinstance(path, str) and path.startswith(("postgresql://", "postgres://")):
             if not os.getenv("MINI_FLOOD_ADMIN_PASSWORD"):
                 raise RuntimeError("MINI_FLOOD_ADMIN_PASSWORD is required for PostgreSQL")

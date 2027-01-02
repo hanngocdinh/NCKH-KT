@@ -15,7 +15,7 @@ Phần cứng chưa sửa trong đợt này. Tài liệu IoT được giữ tạ
 
 ## PostgreSQL trên Supabase
 
-Ứng dụng ưu tiên `MINI_FLOOD_DATABASE_URL` khi có biến này. Nếu không cấu hình, ứng dụng dùng SQLite tại `MINI_FLOOD_DB`. Dùng biến môi trường riêng cho từng dịch vụ. Không đặt URL thật trong Git hay biến VITE. Trước khi chuyển nguồn dữ liệu, sao lưu DB cũ. Không tự nhập dữ liệu mô phỏng local lên trạm thật.
+Ứng dụng bắt buộc cấu hình `MINI_FLOOD_DATABASE_URL` (PostgreSQL/Supabase) và `MINI_FLOOD_ADMIN_PASSWORD` khi khởi động; không còn tự fallback sang SQLite ở runtime (SQLite chỉ dùng nội bộ trong bộ test tự động `pytest`). Dùng biến môi trường riêng cho từng dịch vụ. Không đặt URL thật trong Git hay biến VITE. Không tự nhập dữ liệu mô phỏng local lên trạm thật.
 
 Với dự án Supabase trống, tạo schema một lần bằng tài khoản chủ sở hữu qua TLS. Chạy đoạn sau trong Python tại thư mục dự án. Cất mật khẩu tài khoản ứng dụng trong trình quản lý bí mật.
 

@@ -32,7 +32,7 @@ def _env_origins(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class MiniFloodSettings:
-    database_path: Path | str = field(default=Path("mini_flood.sqlite3"), repr=False)
+    database_path: Path | str = field(default="", repr=False)
     model_dir: Path = Path("models/current")
     device_api_key: str = "change-me"
     dashboard_api_key: str | None = None
@@ -69,12 +69,17 @@ class MiniFloodSettings:
                             recovery_hold_seconds=self.default_recovery_hold_seconds)
 
     @classmethod
-    def from_env(cls) -> "MiniFloodSettings":
+    def from_env(cls, *, require_database_url: bool = True) -> "MiniFloodSettings":
         database_url = os.getenv("MINI_FLOOD_DATABASE_URL", "").strip()
+        if require_database_url and not database_url:
+            raise RuntimeError(
+                "MINI_FLOOD_DATABASE_URL is required (PostgreSQL/Supabase). "
+                "SQLite runtime fallback has been removed."
+            )
         if database_url and not database_url.startswith(("postgresql://", "postgres://")):
             raise ValueError("MINI_FLOOD_DATABASE_URL must be a PostgreSQL URL")
         return cls(
-            database_path=database_url or Path(os.getenv("MINI_FLOOD_DB", "mini_flood.sqlite3")),
+            database_path=database_url,
             model_dir=Path(os.getenv("MINI_FLOOD_MODEL_DIR", "models/current")),
             runtime_mode=os.getenv("MINI_FLOOD_MODE", "real"),
             device_api_key=os.getenv("MINI_FLOOD_DEVICE_KEY", "change-me"),

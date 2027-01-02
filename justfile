@@ -13,7 +13,6 @@ npm := if os_family() == "windows" { "npm.cmd" } else { "npm" }
 export MINI_FLOOD_MODE := env("MINI_FLOOD_MODE", "demo")
 export MINI_FLOOD_AI_CONFIG := env("MINI_FLOOD_AI_CONFIG", "config/ai.demo.json")
 export MINI_FLOOD_MODEL_DIR := env("MINI_FLOOD_MODEL_DIR", "models/current")
-export MINI_FLOOD_DB := env("MINI_FLOOD_DB", "mini_flood.sqlite3")
 export MINI_FLOOD_DEFAULT_DEVICE_ID := env("MINI_FLOOD_DEFAULT_DEVICE_ID", "mini-flood-station-01")
 export MINI_FLOOD_DEVICE_KEY := env("MINI_FLOOD_DEVICE_KEY", "mini-flood-device-key")
 export MINI_FLOOD_DASHBOARD_KEY := env("MINI_FLOOD_DASHBOARD_KEY", "mini-flood-dashboard-key")

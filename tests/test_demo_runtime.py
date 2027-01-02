@@ -232,6 +232,9 @@ def test_demo_defaults_and_explicit_override(monkeypatch):
     for name in ("MINI_FLOOD_REMINDER_MINUTES", "MINI_FLOOD_DEFAULT_RECOVERY_HOLD_SECONDS"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("MINI_FLOOD_MODE", "demo")
+    with pytest.raises(RuntimeError, match="MINI_FLOOD_DATABASE_URL"):
+        MiniFloodSettings.from_env()
+    monkeypatch.setenv("MINI_FLOOD_DATABASE_URL", "postgresql://demo:demo@localhost:5432/postgres")
     demo = MiniFloodSettings.from_env()
     assert (demo.default_recovery_hold_seconds, demo.reminder_minutes) == (15, 1)
     monkeypatch.setenv("MINI_FLOOD_DEFAULT_RECOVERY_HOLD_SECONDS", "0")
