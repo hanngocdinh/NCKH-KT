@@ -7,6 +7,7 @@ import {
   getStationMapZoneStatus,
   type OperatorStatus,
 } from "../../lib/operatorStatus";
+import { useNowMs } from "../../lib/useNowMs";
 import type { AuthUser } from "../../lib/userAuth";
 import { MiniStationMap, type MiniMapPin } from "../map/MiniStationMap";
 
@@ -40,11 +41,12 @@ const PIPELINE = [
 function isStale(
   item: TelemetryItem | null | undefined,
   maxAgeSeconds: number,
+  nowMs: number,
 ): boolean {
   if (!item) return false;
   if (item.stale) return true;
   const ts = Date.parse(item.timestamp);
-  return !Number.isNaN(ts) && Date.now() - ts > maxAgeSeconds * 1000;
+  return !Number.isNaN(ts) && nowMs - ts > maxAgeSeconds * 1000;
 }
 
 function getTimeGreeting(): string {
@@ -90,6 +92,7 @@ export function WelcomeView({
   onOpenMap,
   onOpenStationDetail,
 }: WelcomeViewProps) {
+  const nowMs = useNowMs();
   const [tab, setTab] = useState<PreviewTab>("chart");
 
   const isAuthenticated = Boolean(currentUser);
@@ -110,7 +113,7 @@ export function WelcomeView({
       }
       const raw = st.current_inference ?? st.last_received ?? null;
       const evaluated =
-        raw && isStale(raw, liveMaxAgeSeconds) && !raw.stale
+        raw && isStale(raw, liveMaxAgeSeconds, nowMs) && !raw.stale
           ? { ...raw, stale: true }
           : raw;
       const zone = getStationMapZoneStatus(evaluated, st.active_alert_episode, {
@@ -126,7 +129,7 @@ export function WelcomeView({
       });
     }
     return result;
-  }, [isAuthenticated, stations, liveMaxAgeSeconds]);
+  }, [isAuthenticated, stations, liveMaxAgeSeconds, nowMs]);
 
   const statusDot =
     operatorStatus.state === "danger"

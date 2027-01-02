@@ -75,24 +75,53 @@ export function MiniStationMap({ pins, onOpenFullMap }: MiniStationMapProps) {
     if (pins.length === 0) return;
 
     for (const pin of pins) {
+      const color = PIN_COLORS[pin.state];
+      const isDanger = pin.state === "danger";
+      const isWarning = pin.state === "warning";
+      const isAlerting = isDanger || isWarning;
+
       L.circle([pin.lat, pin.lng], {
         radius: 350,
-        color: PIN_COLORS[pin.state],
-        weight: 1.5,
-        dashArray: "5 4",
-        fillColor: PIN_COLORS[pin.state],
-        fillOpacity: 0.14,
+        color,
+        weight: isAlerting ? 2.5 : 1.5,
+        dashArray: isAlerting ? undefined : "5 4",
+        fillColor: color,
+        fillOpacity: isDanger ? 0.28 : isWarning ? 0.24 : pin.state === "normal" ? 0.14 : 0.1,
       }).addTo(layer);
+
+      L.circleMarker([pin.lat, pin.lng], {
+        radius: isDanger ? 16 : isWarning ? 14 : pin.state === "normal" ? 11 : 9,
+        color,
+        weight: isAlerting ? 2 : 1.2,
+        fillColor: color,
+        fillOpacity: isDanger ? 0.24 : isWarning ? 0.22 : pin.state === "normal" ? 0.15 : 0.1,
+        interactive: false,
+      }).addTo(layer);
+
+      if (isDanger || isWarning) {
+        const size = isDanger ? 34 : 30;
+        const duration = isDanger ? "1.6s" : "2.2s";
+        L.marker([pin.lat, pin.lng], {
+          icon: L.divIcon({
+            className: "flood-pin-wrapper",
+            html: `<div style="position:relative;width:0;height:0;pointer-events:none;"><span class="flood-zone-pulse-ring" style="width:${size}px;height:${size}px;border:2px solid ${color};background:${color}22;animation-duration:${duration};"></span></div>`,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+          }),
+          interactive: false,
+          keyboard: false,
+        }).addTo(layer);
+      }
 
       const tooltipText = pin.label ? `${pin.name} · ${pin.label}` : pin.name;
       const tooltipEl = document.createElement("span");
       tooltipEl.textContent = tooltipText;
 
       L.circleMarker([pin.lat, pin.lng], {
-        radius: 7,
+        radius: isAlerting ? 7.5 : 6.5,
         color: "#FFFFFF",
         weight: 2.5,
-        fillColor: PIN_COLORS[pin.state],
+        fillColor: color,
         fillOpacity: 1,
       })
         .bindTooltip(tooltipEl, {

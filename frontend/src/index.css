@@ -114,6 +114,30 @@
   border: none !important;
 }
 
+@keyframes flood-zone-pulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.55);
+    opacity: 0.85;
+  }
+  70% {
+    transform: translate(-50%, -50%) scale(1.65);
+    opacity: 0.12;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.9);
+    opacity: 0;
+  }
+}
+
+.flood-zone-pulse-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: flood-zone-pulse 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 @keyframes station-item-enter {
   from {
     opacity: 0;

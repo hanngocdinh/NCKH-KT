@@ -313,6 +313,21 @@ function createStationDivIcon(
   });
 }
 
+function createAlertPulseIcon(
+  color: string,
+  level: "warning" | "danger",
+): L.DivIcon {
+  const size = level === "danger" ? 36 : 32;
+  const duration = level === "danger" ? "1.6s" : "2.2s";
+  const borderWidth = level === "danger" ? 2.5 : 2;
+  return L.divIcon({
+    className: "flood-pin-wrapper",
+    html: `<div style="position:relative;width:0;height:0;pointer-events:none;"><span class="flood-zone-pulse-ring" style="width:${size}px;height:${size}px;border:${borderWidth}px solid ${color};background:${color}22;animation-duration:${duration};"></span></div>`,
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+  });
+}
+
 function createUserGpsIcon(): L.DivIcon {
   return L.divIcon({
     className: "flood-pin-wrapper",
@@ -632,22 +647,92 @@ export function FloodMapView({
     for (const station of allStations) {
       if (station.latitude === null || station.longitude === null) continue;
       const isSelected = focusedId === station.device_id;
-      const { palette } = station.zoneStatus;
+      const { palette, visualState } = station.zoneStatus;
+      const isDanger = visualState === "danger";
+      const isWarning = visualState === "warning";
+      const isAlerting = isDanger || isWarning;
 
-      // Monitoring radius circle around each placed device
+      // Outer 350 m monitoring radius circle around each placed device
       L.circle([station.latitude, station.longitude], {
         radius: STATION_RADIUS_METERS,
         color: palette.circleStroke,
-        weight: isSelected ? 2 : 1.5,
-        dashArray: "6 5",
+        weight: isDanger
+          ? isSelected
+            ? 3.5
+            : 2.5
+          : isWarning
+            ? isSelected
+              ? 3
+              : 2.5
+            : isSelected
+              ? 2
+              : 1.5,
+        dashArray: isAlerting ? undefined : "6 5",
         fillColor: palette.circleFill,
-        fillOpacity: isSelected ? 0.18 : 0.11,
+        fillOpacity: isDanger
+          ? isSelected
+            ? 0.34
+            : 0.26
+          : isWarning
+            ? isSelected
+              ? 0.3
+              : 0.22
+            : visualState === "normal"
+              ? isSelected
+                ? 0.2
+                : 0.13
+              : isSelected
+                ? 0.16
+                : 0.1,
         interactive: false,
       }).addTo(group);
 
+      // Zoom-independent colored halo ring around the device so alert state stays visible at any zoom
+      L.circleMarker([station.latitude, station.longitude], {
+        radius: isDanger
+          ? isSelected
+            ? 18
+            : 15
+          : isWarning
+            ? isSelected
+              ? 16
+              : 14
+            : visualState === "normal"
+              ? isSelected
+                ? 12
+                : 10
+              : isSelected
+                ? 11
+                : 9,
+        color: palette.circleStroke,
+        weight: isAlerting ? 2 : visualState === "normal" ? 1.5 : 1,
+        fillColor: palette.circleFill,
+        fillOpacity: isDanger
+          ? 0.24
+          : isWarning
+            ? 0.22
+            : visualState === "normal"
+              ? 0.16
+              : 0.1,
+        interactive: false,
+      }).addTo(group);
+
+      // Subtle concentric pulse ring when station is actively alerting (warning/danger)
+      if (isDanger || isWarning) {
+        L.marker([station.latitude, station.longitude], {
+          icon: createAlertPulseIcon(
+            palette.circleStroke,
+            isDanger ? "danger" : "warning",
+          ),
+          interactive: false,
+          keyboard: false,
+          zIndexOffset: isDanger ? 250 : 150,
+        }).addTo(group);
+      }
+
       // Anchor dot at exact station coordinate
       L.circleMarker([station.latitude, station.longitude], {
-        radius: 5,
+        radius: isAlerting ? 6.5 : 5,
         color: "#FFFFFF",
         weight: 2,
         fillColor: palette.bg,
@@ -658,7 +743,7 @@ export function FloodMapView({
       // Interactive label pin
       const marker = L.marker([station.latitude, station.longitude], {
         icon: createStationDivIcon(station, metricMode, isSelected),
-        zIndexOffset: isSelected ? 500 : 0,
+        zIndexOffset: isSelected ? 500 : isDanger ? 300 : isWarning ? 200 : 0,
       });
       marker.on("click", () => {
         setFocusedId(station.device_id);
@@ -1367,19 +1452,31 @@ export function FloodMapView({
           Vùng giám sát của trạm ({STATION_RADIUS_METERS} m)
         </span>
         <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
-          <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+          <span
+            className="h-2.5 w-2.5 rounded-full border border-dashed border-emerald-600 bg-emerald-500/25"
+            aria-hidden="true"
+          />
           Bình thường
         </span>
         <span className="inline-flex items-center gap-1.5 font-medium text-amber-700">
-          <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
+          <span
+            className="h-2.5 w-2.5 rounded-full border-2 border-amber-600 bg-amber-500/35"
+            aria-hidden="true"
+          />
           Cảnh báo
         </span>
         <span className="inline-flex items-center gap-1.5 font-medium text-red-700">
-          <span className="h-2 w-2 rounded-full bg-red-500" aria-hidden="true" />
+          <span
+            className="h-2.5 w-2.5 rounded-full border-2 border-red-600 bg-red-500/35"
+            aria-hidden="true"
+          />
           Nguy hiểm
         </span>
         <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
-          <span className="h-2 w-2 rounded-full bg-slate-400" aria-hidden="true" />
+          <span
+            className="h-2.5 w-2.5 rounded-full border border-dashed border-slate-500 bg-slate-400/20"
+            aria-hidden="true"
+          />
           Mất kết nối / Đã cũ
         </span>
       </div>
