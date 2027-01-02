@@ -17,6 +17,7 @@ import {
   fetchStationConfig,
   fetchStations,
   pingTelegram,
+  renameStationDeviceId,
   sendTestNotification,
   startExperiment,
   stopExperiment,
@@ -191,6 +192,34 @@ export function useUpdateStationLocation(auth: StoredAuth | null) {
       void queryClient.invalidateQueries({
         queryKey: ["station-config", variables.deviceId],
       });
+    },
+  });
+}
+
+export function useRenameStationDeviceId(auth: StoredAuth | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      oldDeviceId,
+      newDeviceId,
+    }: {
+      oldDeviceId: string;
+      newDeviceId: string;
+    }) => renameStationDeviceId(oldDeviceId, newDeviceId, auth),
+    onSuccess: (_data, variables) => {
+      queryClient.removeQueries({
+        queryKey: ["station-config", variables.oldDeviceId],
+      });
+      queryClient.removeQueries({
+        queryKey: ["snapshot", variables.oldDeviceId],
+      });
+      queryClient.removeQueries({
+        queryKey: ["history", variables.oldDeviceId],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["stations"] });
+      void queryClient.invalidateQueries({ queryKey: ["map-stations"] });
+      void queryClient.invalidateQueries({ queryKey: ["active-alerts"] });
+      void queryClient.invalidateQueries({ queryKey: ["alert-episodes"] });
     },
   });
 }

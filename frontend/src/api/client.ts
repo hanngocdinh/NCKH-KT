@@ -163,6 +163,25 @@ export function updateStationLocation(
   );
 }
 
+export function renameStationDeviceId(
+  oldDeviceId: string,
+  newDeviceId: string,
+  auth: StoredAuth | null,
+): Promise<{ old_device_id: string; new_device_id: string; station: StationConfig }> {
+  return requestJson<{
+    old_device_id: string;
+    new_device_id: string;
+    station: StationConfig;
+  }>(
+    `/stations/${encodeURIComponent(oldDeviceId)}/rename`,
+    {
+      method: "POST",
+      body: JSON.stringify({ new_device_id: newDeviceId }),
+    },
+    auth,
+  );
+}
+
 export function fetchSnapshot(
   deviceId: string,
   auth: StoredAuth | null,

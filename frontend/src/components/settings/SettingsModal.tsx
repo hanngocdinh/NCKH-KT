@@ -39,6 +39,7 @@ interface SettingsModalProps {
   auth: StoredAuth | null;
   authToken: string | null;
   currentUserId: number | null;
+  onStationIdChanged?: (oldDeviceId: string, newDeviceId: string) => void;
 }
 
 const NAV_ITEMS: ReadonlyArray<{
@@ -47,7 +48,7 @@ const NAV_ITEMS: ReadonlyArray<{
   Icon: typeof Sliders;
 }> = [
   { key: "thresholds", label: "Ngưỡng cảnh báo", Icon: Sliders },
-  { key: "location", label: "Vị trí trạm", Icon: MapPin },
+  { key: "location", label: "Quản lý trạm", Icon: MapPin },
   { key: "notifications", label: "Thông báo", Icon: BellRing },
   { key: "users", label: "Tài khoản", Icon: Users },
   { key: "display", label: "Hiển thị & Đồng bộ", Icon: MonitorCog },
@@ -67,6 +68,7 @@ export function SettingsModal({
   auth,
   authToken,
   currentUserId,
+  onStationIdChanged,
 }: SettingsModalProps) {
   useEffect(() => {
     if (!open) return;
@@ -92,7 +94,7 @@ export function SettingsModal({
       aria-label="Cài đặt hệ thống"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3 backdrop-blur-[1px] sm:p-5"
     >
-      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-obs-lg border border-obs-border bg-obs-surface shadow-2xl md:h-[640px]">
+      <div className="flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-obs-lg border border-obs-border bg-obs-surface shadow-2xl md:h-[660px]">
         <div className="flex items-center justify-between border-b border-obs-border px-5 py-3.5">
           <h2 className="text-sm font-bold text-obs-primary sm:text-base">
             Cài đặt hệ thống
@@ -155,6 +157,7 @@ export function SettingsModal({
                 deviceId={deviceId}
                 stations={stations}
                 auth={auth}
+                onStationIdChanged={onStationIdChanged}
               />
             )}
 

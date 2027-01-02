@@ -11,6 +11,7 @@ import csv
 import io
 import json
 import logging
+import re
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -30,6 +31,7 @@ from mini_flood.schemas import (
     NotificationSettingsUpdate,
     StationConfigUpdate,
     StationLocationUpdate,
+    StationRenameRequest,
     TelegramPingRequest,
     TelemetryPayload,
     TelemetryResponse,
@@ -224,6 +226,11 @@ def create_app(
         device_id: str,
         request: StationLocationUpdate,
     ) -> dict:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{3,64}", device_id):
+            raise HTTPException(
+                status_code=422,
+                detail="Mã thiết bị IoT phải dài 3–64 ký tự và chỉ gồm chữ, số, '-' hoặc '_'",
+            )
         return service.db.update_station_location(
             device_id,
             display_name=request.display_name,
@@ -238,6 +245,28 @@ def create_app(
                 "recovery_hold_seconds": resolved.default_recovery_hold_seconds,
             },
         )
+
+    @api.post(
+        "/api/v2/stations/{device_id}/rename",
+        dependencies=[Depends(require_dashboard_write)],
+    )
+    def rename_station_device(
+        device_id: str,
+        request: StationRenameRequest,
+    ) -> dict:
+        try:
+            station = service.db.rename_station_device_id(
+                device_id, request.new_device_id
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc).strip("'\"")) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {
+            "old_device_id": device_id,
+            "new_device_id": request.new_device_id,
+            "station": station,
+        }
 
     @api.get(
         "/api/v2/stations/{device_id}/snapshot",

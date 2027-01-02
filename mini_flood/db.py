@@ -496,6 +496,102 @@ class MiniFloodDatabase:
                 result.append(parsed)
         return result
 
+    @staticmethod
+    def _rewrite_device_id_in_json(value: Any, old_id: str, new_id: str) -> Any:
+        if isinstance(value, dict):
+            return {
+                k: (new_id if k == "device_id" and v == old_id else MiniFloodDatabase._rewrite_device_id_in_json(v, old_id, new_id))
+                for k, v in value.items()
+            }
+        if isinstance(value, list):
+            return [MiniFloodDatabase._rewrite_device_id_in_json(item, old_id, new_id) for item in value]
+        return value
+
+    def rename_station_device_id(self, old_device_id: str, new_device_id: str) -> dict[str, Any]:
+        old_id = old_device_id.strip()
+        new_id = new_device_id.strip()
+        now = utc_now().isoformat()
+        state_prefixes = (
+            "last_live:",
+            "active_experiment:",
+            "alert_state:",
+            "water_overflow:",
+            "snapshot:",
+            "device_liveness:",
+            "sensor_state:",
+            "alert_episode:",
+            "alert_episode_history:",
+        )
+        with self.atomic():
+            with self.connect() as conn:
+                existing_old = conn.execute(
+                    "SELECT 1 FROM station_configs WHERE device_id = ?",
+                    (old_id,),
+                ).fetchone()
+                if existing_old is None:
+                    raise KeyError(f"Không tìm thấy trạm '{old_id}'")
+                if old_id == new_id:
+                    item = self.get_station_config(old_id)
+                    assert item is not None
+                    return item
+
+                conflict_station = conn.execute(
+                    "SELECT 1 FROM station_configs WHERE device_id = ?",
+                    (new_id,),
+                ).fetchone()
+                conflict_telemetry = conn.execute(
+                    "SELECT 1 FROM telemetry WHERE device_id = ? LIMIT 1",
+                    (new_id,),
+                ).fetchone()
+                conflict_alerts = conn.execute(
+                    "SELECT 1 FROM alert_events WHERE device_id = ? LIMIT 1",
+                    (new_id,),
+                ).fetchone()
+                if conflict_station or conflict_telemetry or conflict_alerts:
+                    raise ValueError(f"Mã thiết bị '{new_id}' đã tồn tại trong hệ thống")
+
+                conn.execute(
+                    "UPDATE station_configs SET device_id = ?, updated_at = ? WHERE device_id = ?",
+                    (new_id, now, old_id),
+                )
+                conn.execute(
+                    "UPDATE telemetry SET device_id = ? WHERE device_id = ?",
+                    (new_id, old_id),
+                )
+                conn.execute(
+                    "UPDATE alert_events SET device_id = ? WHERE device_id = ?",
+                    (new_id, old_id),
+                )
+                for prefix in state_prefixes:
+                    old_key = f"{prefix}{old_id}"
+                    new_key = f"{prefix}{new_id}"
+                    row = conn.execute(
+                        "SELECT value_json FROM system_state WHERE key = ?",
+                        (old_key,),
+                    ).fetchone()
+                    if row is None:
+                        continue
+                    try:
+                        parsed = json.loads(row["value_json"])
+                        rewritten = self._rewrite_device_id_in_json(parsed, old_id, new_id)
+                        new_json = json.dumps(rewritten, ensure_ascii=False)
+                    except Exception:
+                        new_json = row["value_json"]
+                    conn.execute("DELETE FROM system_state WHERE key = ?", (old_key,))
+                    conn.execute(
+                        """
+                        INSERT INTO system_state (key, value_json, updated_at)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(key) DO UPDATE SET
+                            value_json = excluded.value_json,
+                            updated_at = excluded.updated_at
+                        """,
+                        (new_key, new_json, now),
+                    )
+        item = self.get_station_config(new_id)
+        assert item is not None
+        return item
+
     def insert_telemetry(
         self,
         payload: dict[str, Any],

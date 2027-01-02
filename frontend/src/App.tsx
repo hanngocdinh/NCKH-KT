@@ -552,6 +552,12 @@ export function App() {
                 liveMaxAgeSeconds={
                   bootstrap?.live_max_age_seconds ?? DEFAULT_LIVE_MAX_AGE_SECONDS
                 }
+                isAdmin={isAdmin}
+                onManageStations={(targetId) => {
+                  if (targetId) setSelectedDeviceId(targetId);
+                  setSettingsSection("location");
+                  setSettingsOpen(true);
+                }}
                 onSelect={(id) => {
                   setSelectedDeviceId(id);
                   setActiveTab("history");
@@ -577,6 +583,11 @@ export function App() {
         auth={auth}
         authToken={userSession?.token ?? null}
         currentUserId={userSession?.user.id ?? null}
+        onStationIdChanged={(oldId, newId) => {
+          if (selectedDeviceId === oldId || !selectedDeviceId) {
+            setSelectedDeviceId(newId);
+          }
+        }}
       />
 
       <AuthModal

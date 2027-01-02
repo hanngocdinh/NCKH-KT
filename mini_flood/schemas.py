@@ -109,6 +109,12 @@ class StationLocationUpdate(BaseModel):
         return self
 
 
+class StationRenameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    new_device_id: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class NotificationSettingsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
